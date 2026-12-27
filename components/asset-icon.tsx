@@ -1,6 +1,3 @@
-"use client";
-
-import { useState } from "react";
 import type { CurrencyData } from "@/lib/currencies";
 import { cn } from "@/lib/utils";
 
@@ -17,9 +14,7 @@ const SIZE_CLASSES = {
 };
 
 export function AssetIcon({ currency, size = "md", priority = false }: AssetIconProps) {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const isImage = currency.icon.startsWith("/") || currency.icon.startsWith("http");
-  const failed = failedSrc === currency.icon;
 
   return (
     <span
@@ -29,13 +24,12 @@ export function AssetIcon({ currency, size = "md", priority = false }: AssetIcon
       )}
       aria-hidden="true"
     >
-      {isImage && !failed ? (
+      {isImage ? (
         <img
-          key={currency.icon}
           src={currency.icon}
           alt=""
           loading={priority ? "eager" : "lazy"}
-          onError={() => setFailedSrc(currency.icon)}
+          decoding="async"
           className={cn(
             "h-full w-full",
             currency.symbol === "SHIB" ? "object-contain bg-white p-0.5" : "object-cover"

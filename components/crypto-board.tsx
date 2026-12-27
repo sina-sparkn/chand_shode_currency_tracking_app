@@ -1,14 +1,12 @@
-"use client";
-
 import type { CurrencyData } from "@/lib/currencies";
-import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon } from "@phosphor-icons/react";
+import { formatPrice } from "@/lib/format";
+import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon } from "@phosphor-icons/react/ssr";
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "./asset-icon";
-import { formatPrice } from "./currency-tile";
 
 interface MarketLedgerProps {
   items: CurrencyData[];
-  onSelect: (currency: CurrencyData) => void;
+  onSelect?: (currency: CurrencyData) => void;
 }
 
 /** Shared hairline 2-column ledger with proportional momentum bars (zero nested boxes). */
@@ -42,7 +40,8 @@ export function MarketLedger({ items, onSelect }: MarketLedgerProps) {
                 <button
                   key={item.symbol}
                   type="button"
-                  onClick={() => onSelect(item)}
+                  data-symbol={item.symbol}
+                  onClick={onSelect ? () => onSelect(item) : undefined}
                   className="group w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -106,7 +105,7 @@ export function MarketLedger({ items, onSelect }: MarketLedgerProps) {
 
 interface CryptoBoardProps {
   items: CurrencyData[];
-  onSelect: (currency: CurrencyData) => void;
+  onSelect?: (currency: CurrencyData) => void;
 }
 
 export function CryptoBoard({ items, onSelect }: CryptoBoardProps) {
@@ -162,7 +161,8 @@ export function CryptoBoard({ items, onSelect }: CryptoBoardProps) {
           <button
             key={coin.symbol}
             type="button"
-            onClick={() => onSelect(coin)}
+            data-symbol={coin.symbol}
+            onClick={onSelect ? () => onSelect(coin) : undefined}
             className="group rounded-[20px] sm:rounded-[22px] border border-border bg-card p-4 sm:p-5 flex flex-col justify-between text-left transition-all duration-150 hover:border-primary/45 hover:bg-secondary/35 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
           >
             <div className="flex items-center justify-between gap-2 w-full">

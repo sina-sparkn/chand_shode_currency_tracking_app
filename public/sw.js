@@ -1,42 +1,86 @@
-// Dynamic cache version updated by scripts/update-sw-version.js
-const CACHE_VERSION = "v1.2.0";
-const CACHE_NAME = `currency-tracker-${CACHE_VERSION}`;
+// Dynamic cache version updated by scripts/update-sw-version.js on prebuild
+const CACHE_VERSION = "git-035585a";
+const STATIC_CACHE = `currency-tracker-static-${CACHE_VERSION}`;
+const API_CACHE = `currency-tracker-api-${CACHE_VERSION}`;
+const MAX_STATIC_ENTRIES = 80;
+const MAX_API_ENTRIES = 30;
 
-const urlsToCache = [
-  "/",
+const PRECACHE_URLS = [
   "/manifest.json",
   "/web-app-manifest-192x192.png",
   "/web-app-manifest-512x512.png",
-  "/api/currencies",
 ];
 
-// Helper function to check if request should be handled by service worker
 function shouldHandleRequest(request) {
   const url = new URL(request.url);
-
-  // Only handle HTTP/HTTPS requests
-  if (!url.protocol.startsWith("http")) {
-    return false;
-  }
-
-  // Only handle GET requests for caching
-  if (request.method !== "GET") {
-    return false;
-  }
-
-  // Only handle requests from same origin or your API
-  if (url.origin !== location.origin) {
-    return false;
-  }
-
+  if (!url.protocol.startsWith("http")) return false;
+  if (request.method !== "GET") return false;
+  if (url.origin !== location.origin) return false;
   return true;
 }
 
-// Install event - cache resources
+async function trimCache(cache, maxEntries) {
+  const keys = await cache.keys();
+  const excess = keys.length - maxEntries;
+  if (excess <= 0) return;
+  await Promise.all(keys.slice(0, excess).map((key) => cache.delete(key)));
+}
+
+function tagOfflineResponse(response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Offline-Cache", "true");
+  return response.blob().then(
+    (body) =>
+      new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      })
+  );
+}
+
+function offlineApiResponse() {
+  return new Response(JSON.stringify({ error: "Offline", stale: true }), {
+    status: 503,
+    statusText: "Service Unavailable",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Offline-Cache": "true",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function offlineDocumentResponse() {
+  return new Response(
+    "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Offline — Cheghad</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:1.5rem;background:#eceef2;color:#0e1629;text-align:center}main{max-width:24rem}button{margin-top:1rem;padding:.6rem 1.2rem;border:0;border-radius:999px;background:#0e1629;color:#fff;font:inherit;cursor:pointer}</style></head><body><main><h1>You are offline</h1><p>Check your connection and try again to load the latest rates.</p><button onclick='location.reload()'>Retry</button></main></body></html>",
+    {
+      status: 503,
+      statusText: "Service Unavailable",
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    }
+  );
+}
+
+function isCacheablePageAsset(rawUrl) {
+  try {
+    const url = new URL(rawUrl, location.origin);
+    if (url.origin !== location.origin) return false;
+    return (
+      url.pathname.startsWith("/_next/static/") ||
+      url.pathname.startsWith("/icons/")
+    );
+  } catch {
+    return false;
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(urlsToCache);
+    caches.open(STATIC_CACHE).then(async (cache) => {
+      await cache.addAll(PRECACHE_URLS);
+      // Warm the app shell without failing install if SSR is temporarily unavailable.
+      await cache.add("/").catch(() => undefined);
     })
   );
 });
@@ -44,172 +88,112 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") {
     self.skipWaiting();
+    return;
+  }
+
+  if (event.data?.type === "CACHE_ASSETS" && Array.isArray(event.data.urls)) {
+    const urls = [...new Set(event.data.urls.filter(isCacheablePageAsset))].slice(
+      0,
+      MAX_STATIC_ENTRIES
+    );
+    if (urls.length === 0) return;
+    event.waitUntil(
+      caches.open(STATIC_CACHE).then(async (cache) => {
+        await Promise.allSettled(
+          urls.map(async (url) => {
+            const existing = await cache.match(url);
+            if (!existing) await cache.add(url);
+          })
+        );
+        await trimCache(cache, MAX_STATIC_ENTRIES);
+      })
+    );
   }
 });
 
-// Fetch event - serve from cache when offline
 self.addEventListener("fetch", (event) => {
-  // Early return for requests we shouldn't handle
-  if (!shouldHandleRequest(event.request)) {
-    return; // Let the browser handle it normally
-  }
+  if (!shouldHandleRequest(event.request)) return;
 
   const url = new URL(event.request.url);
 
-  // 🔹 If request is for your API → NetworkFirst with short cache
+  // API requests -> NetworkFirst, tag cached offline fallbacks as stale.
   if (url.pathname.startsWith("/api/")) {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          // Update cache in background with short TTL
-          if (response && response.status === 200 && response.ok) {
+          if (response && response.ok && response.status === 200) {
             const cloned = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              // Double-check it's still a GET request before caching
-              if (event.request.method === "GET") {
-                cache.put(event.request, cloned).catch((error) => {
-                  console.warn("Failed to cache API response:", error);
-                });
-              }
-            });
+            caches.open(API_CACHE).then(async (cache) => {
+              await cache.put(event.request, cloned);
+              await trimCache(cache, MAX_API_ENTRIES);
+            }).catch(() => undefined);
           }
           return response;
         })
-        .catch(() => {
-          // If offline → use cached response
-          return caches.match(event.request);
+        .catch(async () => {
+          const cached = await caches.match(event.request);
+          if (cached) return tagOfflineResponse(cached);
+          return offlineApiResponse();
         })
     );
     return;
   }
 
-  // 🔹 For HTML pages → NetworkFirst to ensure fresh content
+  // HTML documents -> NetworkFirst with cached shell / offline HTML fallback.
   if (event.request.destination === "document") {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          // Cache fresh HTML content
           if (response && response.ok) {
             const cloned = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, cloned).catch((error) => {
-                console.warn("Failed to cache document:", error);
-              });
-            });
+            caches.open(STATIC_CACHE).then(async (cache) => {
+              await cache.put(event.request, cloned);
+              await trimCache(cache, MAX_STATIC_ENTRIES);
+            }).catch(() => undefined);
           }
           return response;
         })
-        .catch(() => {
-          // Fallback to cache if network fails
-          return caches.match(event.request);
+        .catch(async () => {
+          const cached =
+            (await caches.match(event.request)) || (await caches.match("/"));
+          return cached || offlineDocumentResponse();
         })
     );
     return;
   }
 
-  // 🔹 For static assets (JS, CSS, images) → StaleWhileRevalidate
+  // Static assets -> StaleWhileRevalidate with bounded cache and non-undefined fallback.
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
-          // Update cache with fresh content
           if (networkResponse && networkResponse.ok) {
             const cloned = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, cloned).catch((error) => {
-                console.warn("Failed to cache static asset:", error);
-              });
-            });
+            caches.open(STATIC_CACHE).then(async (cache) => {
+              await cache.put(event.request, cloned);
+              await trimCache(cache, MAX_STATIC_ENTRIES);
+            }).catch(() => undefined);
           }
           return networkResponse;
         })
-        .catch(() => {
-          // Return cached version if network fails
-          return cachedResponse;
-        });
+        .catch(() => cachedResponse || new Response("", { status: 503, statusText: "Offline" }));
 
-      // Return cached version immediately if available, then update in background
       return cachedResponse || fetchPromise;
     })
   );
 });
 
-// Activate event - clean up old caches
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((cacheNames) => {
-        return Promise.all(
-          cacheNames.map((cacheName) => {
-            if (cacheName !== CACHE_NAME) {
-              return caches.delete(cacheName);
-            }
-          })
-        );
-      })
-      .then(() => {
-        // Take control of all clients immediately
-        return self.clients.claim();
-      })
+      .then((cacheNames) =>
+        Promise.all(
+          cacheNames
+            .filter((name) => name !== STATIC_CACHE && name !== API_CACHE)
+            .map((name) => caches.delete(name))
+        )
+      )
+      .then(() => self.clients.claim())
   );
 });
-
-// Background sync for offline data
-self.addEventListener("sync", (event) => {
-  if (event.tag === "background-sync") {
-    event.waitUntil(doBackgroundSync());
-  }
-});
-
-// Push notification handling
-self.addEventListener("push", (event) => {
-  const options = {
-    body: event.data ? event.data.text() : "New currency update available!",
-    icon: "/web-app-manifest-192x192.png",
-    badge: "/web-app-manifest-192x192.png",
-    vibrate: [100, 50, 100],
-    data: {
-      dateOfArrival: Date.now(),
-      primaryKey: 1,
-    },
-    actions: [
-      {
-        action: "explore",
-        title: "View Updates",
-        icon: "/web-app-manifest-192x192.png",
-      },
-      {
-        action: "close",
-        title: "Close",
-        icon: "/web-app-manifest-192x192.png",
-      },
-    ],
-  };
-
-  event.waitUntil(
-    self.registration.showNotification("Currency Tracker", options)
-  );
-});
-
-// Notification click handling
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-
-  if (event.action === "explore") {
-    event.waitUntil(clients.openWindow("/"));
-  }
-});
-
-async function doBackgroundSync() {
-  try {
-    // Sync currency data when back online
-    const response = await fetch("/api/currencies");
-    if (response.ok) {
-      // Handle successful sync
-      console.log("Background sync completed successfully");
-    }
-  } catch (error) {
-    console.error("Background sync failed:", error);
-  }
-}

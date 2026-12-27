@@ -19,15 +19,16 @@
     "url": "https://github.com/sina-sparkn/chand_shode_currency_tracking_app"
   },
   "scripts": {
+    "prebuild": "node scripts/update-sw-version.js",
     "build": "next build",
     "dev": "next dev",
     "lint": "eslint .",
     "start": "next start",
-    "pwa:build": "node scripts/update-sw-version.js && next build",
-    "pwa:analyze": "next build --analyze",
+    "typecheck": "next typegen && tsc --noEmit",
+    "pwa:build": "npm run build",
     "pwa:test": "lighthouse http://localhost:3000 --view",
     "update-sw": "node scripts/update-sw-version.js",
-    "test": "node --test __tests__/*.test.ts"
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/__tests__/*.test.js"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -64,8 +65,9 @@
     "npm": ">=8.0.0"
   },
   "browserslist": [
-    ">0.3%",
-    "not dead",
-    "not op_mini all"
+    "chrome >= 111",
+    "edge >= 111",
+    "firefox >= 111",
+    "safari >= 16.4"
   ]
 }

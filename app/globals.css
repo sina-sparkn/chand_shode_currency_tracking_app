@@ -140,6 +140,10 @@ html {
   scroll-behavior: smooth;
 }
 
+[lang="fa"] {
+  font-family: var(--font-vazirmatn), var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -191,4 +195,19 @@ html {
     flex-wrap: wrap;
     width: auto;
   }
+}
+
+/* Entrance motion: compositor-only, no JavaScript */
+@keyframes rise-in {
+  from { transform: translate3d(0, 12px, 0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .masthead-enter,
+  .bento-item { animation: rise-in 0.4s ease-out backwards; }
+}
+
+/* Skip layout and paint for off-screen sections */
+.reveal-band {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
 }

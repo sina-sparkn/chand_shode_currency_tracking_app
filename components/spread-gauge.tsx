@@ -1,12 +1,10 @@
-"use client";
-
 import type { CurrencyData } from "@/lib/currencies";
 import { cn } from "@/lib/utils";
 
 interface SpreadGaugeProps {
   usd?: CurrencyData;
   usdt?: CurrencyData;
-  onOpen: (currency: CurrencyData) => void;
+  onOpen?: (currency: CurrencyData) => void;
 }
 
 export function SpreadGauge({ usd, usdt, onOpen }: SpreadGaugeProps) {
@@ -14,14 +12,14 @@ export function SpreadGauge({ usd, usdt, onOpen }: SpreadGaugeProps) {
 
   const gap = usdt.price - usd.price;
   const pct = (gap / usd.price) * 100;
-  // Map -5%..+5% across the gauge bar.
   const markerPos = Math.min(Math.max(((pct + 5) / 10) * 100, 6), 94);
   const higher = gap >= 0;
 
   return (
     <button
       type="button"
-      onClick={() => onOpen(usdt)}
+      data-symbol={usdt.symbol}
+      onClick={onOpen ? () => onOpen(usdt) : undefined}
       className="bento-item w-full rounded-[24px] p-5 flex flex-col justify-between text-left bg-secondary/90 border border-border hover:border-primary/45 transition-colors cursor-pointer h-full min-h-[168px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <div className="flex items-start justify-between gap-2 w-full">

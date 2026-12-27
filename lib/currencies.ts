@@ -25,7 +25,78 @@ export interface ChartPoint {
   volume: number;
 }
 
-export type DataSource = "tgju" | "iran-market";
+export type DataSource = "tgju" | "iran-market" | "tgju+iran-market";
+
+// Compact wire representation for RSC props so static metadata in SYMBOLS isn't duplicated in HTML.
+export type CompactQuote = [
+  symbol: string,
+  price: number,
+  change_value: number,
+  change_percent: number,
+  date: string,
+  time: string,
+  time_unix: number,
+];
+
+export function serializeQuotes(items: CurrencyData[]): CompactQuote[] {
+  return items.map((c) => [
+    c.symbol,
+    c.price,
+    c.change_value,
+    c.change_percent,
+    c.date,
+    c.time,
+    c.time_unix,
+  ]);
+}
+
+export function hydrateQuotes(quotes: CompactQuote[]): CurrencyData[] {
+  return quotes.flatMap(([symbol, price, change_value, change_percent, date, time, time_unix]) => {
+    const meta = Object.hasOwn(SYMBOLS, symbol) ? SYMBOLS[symbol] : undefined;
+    if (!meta) return [];
+    return [
+      {
+        symbol,
+        name_en: meta.name_en,
+        name: meta.name,
+        price,
+        change_value,
+        change_percent,
+        unit: meta.unit,
+        date,
+        time,
+        time_unix,
+        category: meta.category,
+        icon: meta.icon,
+        color: meta.color,
+      },
+    ];
+  });
+}
+
+export function quoteSignature(items: CurrencyData[]): string {
+  return items.map((c) => `${c.symbol}:${c.price}:${c.time_unix}`).join("|");
+}
+
+export const ALLOWED_DAYS = [1, 7, 30, 365, 1825, 3650] as const;
+export type AllowedDays = (typeof ALLOWED_DAYS)[number];
+const ALLOWED_DAYS_SET = new Set<number>(ALLOWED_DAYS);
+
+export const CORE_SYMBOLS = [
+  "USD",
+  "EUR",
+  "GBP",
+  "IR_GOLD_18K",
+  "IR_COIN_EMAMI",
+  "BTC",
+] as const;
+
+export const STALE_THRESHOLD_SECONDS = 2 * 3600;
+const MIN_VALID_UNIX = Math.floor(Date.parse("2020-01-01T00:00:00Z") / 1000);
+const MAX_FUTURE_SKEW_SECONDS = 600;
+const MAX_HISTORY_DAYS = 3650;
+const MAX_ABS_CHANGE_PCT = 90;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface SymbolMeta {
   tgju: string;
@@ -41,7 +112,7 @@ interface SymbolMeta {
 const TGJU_LIVE_URL = "https://call1.tgju.org/ajax.json";
 const TGJU_HISTORY_URL = "https://api.tgju.org/v1/market/indicator/summary-table-data";
 const IRAN_MARKET_BASE = "https://raw.githubusercontent.com/iran-market/iran-market.github.io/main/data";
-const FETCH_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 4500;
 
 export const SYMBOLS: Record<string, SymbolMeta> = {
   // Currency symbols
@@ -531,14 +602,140 @@ export const SYMBOLS: Record<string, SymbolMeta> = {
   },
 };
 
-export function parseNum(value: unknown): number {
-  const n = Number(String(value ?? "").replace(/,/g, ""));
-  return Number.isFinite(n) ? n : 0;
+export function parseNum(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/,/g, "").trim();
+  if (!cleaned || !/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
 }
 
-export function clampDays(value: unknown): number {
-  const raw = Number(value ?? 365);
-  return Number.isFinite(raw) ? Math.min(Math.max(Math.round(raw), 1), 3650) : 365;
+export function parseAllowedDays(value: unknown): AllowedDays | null {
+  if (value === null || value === undefined || value === "") return 365;
+  const str = String(value).trim();
+  if (!/^\d+$/.test(str)) return null;
+  const n = Number(str);
+  return ALLOWED_DAYS_SET.has(n) ? (n as AllowedDays) : null;
+}
+
+export function isValidUnixTimestamp(tsUnix: number, nowMs = Date.now()): boolean {
+  if (!Number.isFinite(tsUnix) || tsUnix < MIN_VALID_UNIX) return false;
+  return tsUnix <= Math.floor(nowMs / 1000) + MAX_FUTURE_SKEW_SECONDS;
+}
+
+function parseTimestamp(
+  raw: string,
+  assumeTehran: boolean,
+  nowMs = Date.now()
+): number | null {
+  if (!raw) return null;
+  const normalized = assumeTehran ? `${raw.replace(" ", "T")}+03:30` : raw;
+  const ms = Date.parse(normalized);
+  if (!Number.isFinite(ms)) return null;
+  const unix = Math.floor(ms / 1000);
+  return isValidUnixTimestamp(unix, nowMs) ? unix : null;
+}
+
+export function hasCoreSymbols(items: CurrencyData[]): boolean {
+  const present = new Set(items.map((item) => item.symbol));
+  return CORE_SYMBOLS.every((symbol) => present.has(symbol));
+}
+
+export function isSnapshotStale(
+  items: CurrencyData[],
+  source: DataSource,
+  nowMs = Date.now()
+): boolean {
+  if (source !== "tgju") return true;
+  if (items.length === 0) return true;
+  const nowSec = Math.floor(nowMs / 1000);
+  const timestamps = items
+    .map((i) => i.time_unix)
+    .filter((t) => Number.isFinite(t) && t > 0)
+    .sort((a, b) => a - b);
+  if (timestamps.length === 0) return true;
+  const median = timestamps[Math.floor(timestamps.length / 2)];
+  return nowSec - median > STALE_THRESHOLD_SECONDS;
+}
+
+export function mergeLiveCurrencies(
+  primary: CurrencyData[],
+  fallback: CurrencyData[],
+  nowMs = Date.now()
+): { data: CurrencyData[]; source: DataSource } {
+  const validPrimary = new Map<string, CurrencyData>();
+  for (const item of primary) {
+    if (item.price > 0 && isValidUnixTimestamp(item.time_unix, nowMs)) {
+      validPrimary.set(item.symbol, item);
+    }
+  }
+  const validFallback = new Map<string, CurrencyData>();
+  for (const item of fallback) {
+    if (item.price > 0 && isValidUnixTimestamp(item.time_unix, nowMs)) {
+      validFallback.set(item.symbol, item);
+    }
+  }
+
+  let usedPrimary = false;
+  let usedFallback = false;
+  const data: CurrencyData[] = [];
+
+  for (const symbol of Object.keys(SYMBOLS)) {
+    const p = validPrimary.get(symbol);
+    if (p) {
+      data.push(p);
+      usedPrimary = true;
+      continue;
+    }
+    const f = validFallback.get(symbol);
+    if (f) {
+      data.push(f);
+      usedFallback = true;
+    }
+  }
+
+  const source: DataSource =
+    usedPrimary && usedFallback
+      ? "tgju+iran-market"
+      : usedFallback
+      ? "iran-market"
+      : "tgju";
+  return { data, source };
+}
+
+function getIsoWeekKey(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dayNum = dt.getUTCDay() || 7;
+  dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((dt.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${dt.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+export function downsamplePoints(points: ChartPoint[], days: number): ChartPoint[] {
+  if (points.length <= 2 || days <= 365) return points;
+  const bucketKey =
+    days <= 1825 ? (date: string) => getIsoWeekKey(date) : (date: string) => date.slice(0, 7);
+
+  const buckets = new Map<string, ChartPoint>();
+  for (const pt of points) {
+    const key = bucketKey(pt.time);
+    const existing = buckets.get(key);
+    if (!existing) {
+      buckets.set(key, { ...pt });
+    } else {
+      existing.high = Math.max(existing.high, pt.high || pt.price);
+      existing.low = Math.min(existing.low || pt.price, pt.low || pt.price);
+      existing.price = pt.price;
+      existing.time = pt.time;
+      existing.volume += pt.volume;
+    }
+  }
+  return Array.from(buckets.values());
 }
 
 export function trimToDays(points: ChartPoint[], days: number, now = Date.now()): ChartPoint[] {
@@ -548,34 +745,74 @@ export function trimToDays(points: ChartPoint[], days: number, now = Date.now())
   return filtered.length >= 2 ? filtered : points.slice(-2);
 }
 
-export function parseTgjuLive(payload: unknown): CurrencyData[] {
+function rejectHistoryOutliers(points: ChartPoint[]): ChartPoint[] {
+  if (points.length < 3) return points;
+  const out: ChartPoint[] = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = out[out.length - 1].price;
+    const curr = points[i].price;
+    const next = points[i + 1].price;
+    const jumpFromPrev = Math.max(curr / prev, prev / curr);
+    const prevNextClose = Math.max(next / prev, prev / next) < 2;
+    if (jumpFromPrev > 5 && prevNextClose) {
+      continue;
+    }
+    out.push(points[i]);
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+function dedupeAndCapHistory(points: ChartPoint[], now = Date.now()): ChartPoint[] {
+  const cutoff = new Date(now - MAX_HISTORY_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const byDate = new Map<string, ChartPoint>();
+  for (const pt of points) {
+    if (pt.time >= cutoff) byDate.set(pt.time, pt);
+  }
+  const sorted = Array.from(byDate.values()).sort((a, b) =>
+    a.time.localeCompare(b.time)
+  );
+  return rejectHistoryOutliers(sorted);
+}
+
+export function parseTgjuLive(payload: unknown, nowMs = Date.now()): CurrencyData[] {
   const current = (payload as { current?: Record<string, Record<string, unknown>> })?.current;
-  if (!current || typeof current !== "object") {
+  if (!current || typeof current !== "object" || Array.isArray(current)) {
     throw new Error("Unexpected TGJU live payload");
   }
 
   return Object.entries(SYMBOLS).flatMap(([symbol, meta]) => {
     const entry = current[meta.tgju];
-    if (!entry) return [];
+    if (!entry || typeof entry !== "object") return [];
 
     // TGJU quotes IRR items in Rial; divide by 10 to display Toman.
     const divisor = meta.unit === "تومان" ? 10 : 1;
+    const rawPrice = parseNum(entry.p);
+    if (rawPrice === null || rawPrice <= 0) return [];
+
+    const ts = typeof entry.ts === "string" ? entry.ts.trim() : "";
+    const timeUnix = parseTimestamp(ts, true, nowMs);
+    if (timeUnix === null) return [];
+
     const sign = entry.dt === "low" ? -1 : entry.dt === "high" ? 1 : 0;
-    const ts = typeof entry.ts === "string" ? entry.ts : "";
-    const parsedTs = ts ? Date.parse(`${ts.replace(" ", "T")}+03:30`) : NaN;
+    const rawChange = parseNum(entry.d) ?? 0;
+    const rawPct = parseNum(entry.dp) ?? 0;
+    if (Math.abs(rawPct) > MAX_ABS_CHANGE_PCT) return [];
 
     return [
       {
         symbol,
         name_en: meta.name_en,
         name: meta.name,
-        price: parseNum(entry.p) / divisor,
-        change_value: (parseNum(entry.d) / divisor) * sign,
-        change_percent: parseNum(entry.dp) * sign,
+        price: rawPrice / divisor,
+        change_value: (rawChange / divisor) * sign,
+        change_percent: rawPct * sign,
         unit: meta.unit,
         date: ts.slice(0, 10),
         time: ts.slice(11, 16),
-        time_unix: Number.isFinite(parsedTs) ? Math.floor(parsedTs / 1000) : 0,
+        time_unix: timeUnix,
         category: meta.category,
         icon: meta.icon,
         color: meta.color,
@@ -584,9 +821,9 @@ export function parseTgjuLive(payload: unknown): CurrencyData[] {
   });
 }
 
-export function parseIranMarketLive(payload: unknown): CurrencyData[] {
+export function parseIranMarketLive(payload: unknown, nowMs = Date.now()): CurrencyData[] {
   const categories = (payload as { data?: { categories?: Record<string, unknown> } })?.data?.categories;
-  if (!categories || typeof categories !== "object") {
+  if (!categories || typeof categories !== "object" || Array.isArray(categories)) {
     throw new Error("Unexpected iran-market payload");
   }
 
@@ -594,7 +831,10 @@ export function parseIranMarketLive(payload: unknown): CurrencyData[] {
   for (const list of Object.values(categories)) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
-      if (item && typeof item.symbol === "string") bySymbol.set(item.symbol, item);
+      if (item && typeof item === "object" && !Array.isArray(item) && typeof (item as Record<string, unknown>).symbol === "string") {
+        const rec = item as Record<string, unknown>;
+        bySymbol.set(rec.symbol as string, rec);
+      }
     }
   }
 
@@ -602,21 +842,29 @@ export function parseIranMarketLive(payload: unknown): CurrencyData[] {
     const entry = meta.iranMarket ? bySymbol.get(meta.iranMarket) : undefined;
     if (!entry) return [];
 
-    const ts = typeof entry.timestamp_tehran === "string" ? entry.timestamp_tehran : "";
-    const parsedTs = ts ? Date.parse(ts) : NaN;
+    const price = parseNum(entry.price);
+    if (price === null || price <= 0) return [];
+
+    const changePct = parseNum(entry.change_pct) ?? 0;
+    const changeVal = parseNum(entry.change) ?? 0;
+    if (Math.abs(changePct) > MAX_ABS_CHANGE_PCT) return [];
+
+    const ts = typeof entry.timestamp_tehran === "string" ? entry.timestamp_tehran.trim() : "";
+    const timeUnix = parseTimestamp(ts, false, nowMs);
+    if (timeUnix === null) return [];
 
     return [
       {
         symbol,
         name_en: meta.name_en,
         name: meta.name,
-        price: parseNum(entry.price),
-        change_value: parseNum(entry.change),
-        change_percent: parseNum(entry.change_pct),
+        price,
+        change_value: changeVal,
+        change_percent: changePct,
         unit: meta.unit,
         date: ts.slice(0, 10),
         time: ts.slice(11, 16),
-        time_unix: Number.isFinite(parsedTs) ? Math.floor(parsedTs / 1000) : 0,
+        time_unix: timeUnix,
         category: meta.category,
         icon: meta.icon,
         color: meta.color,
@@ -625,64 +873,173 @@ export function parseIranMarketLive(payload: unknown): CurrencyData[] {
   });
 }
 
-export function parseTgjuHistory(payload: unknown, meta: Pick<SymbolMeta, "unit">, days: number, now?: number): ChartPoint[] {
+export function parseFullTgjuHistory(
+  payload: unknown,
+  meta: Pick<SymbolMeta, "unit">,
+  now = Date.now()
+): ChartPoint[] {
   const rows = (payload as { data?: unknown })?.data;
   if (!Array.isArray(rows) || rows.length === 0) return [];
 
   const divisor = meta.unit === "تومان" ? 10 : 1;
   // TGJU rows arrive newest-first: [open, low, high, close, change, changePct, gregDate, jalaliDate].
-  const points = rows
-    .map((row: unknown[]) => ({
-      time: typeof row[6] === "string" ? row[6].replaceAll("/", "-") : "",
-      open: parseNum(row[0]) / divisor,
-      low: parseNum(row[1]) / divisor,
-      high: parseNum(row[2]) / divisor,
-      price: parseNum(row[3]) / divisor,
-      volume: 0,
-    }))
-    .filter((p) => p.time && p.price > 0)
-    .reverse();
+  const points: ChartPoint[] = [];
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length < 7) continue;
+    const date = typeof row[6] === "string" ? row[6].replaceAll("/", "-").trim() : "";
+    if (!DATE_RE.test(date)) continue;
+    const price = parseNum(row[3]);
+    if (price === null || price <= 0) continue;
+    const open = parseNum(row[0]);
+    const low = parseNum(row[1]);
+    const high = parseNum(row[2]);
+    const p = price / divisor;
+    const o = open !== null && open > 0 ? open / divisor : p;
+    const l = low !== null && low > 0 ? low / divisor : p;
+    const h = high !== null && high > 0 ? high / divisor : p;
+    if (h < l) continue;
+    points.push({ time: date, open: o, low: l, high: h, price: p, volume: 0 });
+  }
 
-  return trimToDays(points, days, now);
+  return dedupeAndCapHistory(points, now);
 }
 
-export function parseIranMarketHistory(payload: unknown, days: number, now?: number): ChartPoint[] {
+export function parseTgjuHistory(
+  payload: unknown,
+  meta: Pick<SymbolMeta, "unit">,
+  days: number,
+  now?: number
+): ChartPoint[] {
+  return downsamplePoints(
+    trimToDays(parseFullTgjuHistory(payload, meta, now), days, now),
+    days
+  );
+}
+
+export function parseFullIranMarketHistory(payload: unknown, now = Date.now()): ChartPoint[] {
   const rows = (payload as { data?: unknown })?.data;
   if (!Array.isArray(rows) || rows.length === 0) return [];
 
-  const points = rows
-    .map((row: Record<string, unknown>) => ({
-      time: typeof row.t_tehran === "string" ? row.t_tehran.slice(0, 10) : "",
-      open: parseNum(row.open),
-      low: parseNum(row.low),
-      high: parseNum(row.high),
-      price: parseNum(row.close),
-      volume: parseNum(row.volume),
-    }))
-    .filter((p) => p.time && p.price > 0);
+  const points: ChartPoint[] = [];
+  for (const raw of rows) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    const date = typeof row.t_tehran === "string" ? row.t_tehran.slice(0, 10) : "";
+    if (!DATE_RE.test(date)) continue;
+    const close = parseNum(row.close);
+    if (close === null || close <= 0) continue;
+    const open = parseNum(row.open);
+    const low = parseNum(row.low);
+    const high = parseNum(row.high);
+    const volume = parseNum(row.volume);
+    const o = open !== null && open > 0 ? open : close;
+    const l = low !== null && low > 0 ? low : close;
+    const h = high !== null && high > 0 ? high : close;
+    if (h < l) continue;
+    points.push({
+      time: date,
+      open: o,
+      low: l,
+      high: h,
+      price: close,
+      volume: volume !== null && volume >= 0 ? volume : 0,
+    });
+  }
 
-  return trimToDays(points, days, now);
+  return dedupeAndCapHistory(points, now);
 }
 
-async function fetchJson(url: string, revalidate: number): Promise<unknown> {
+export function parseIranMarketHistory(
+  payload: unknown,
+  days: number,
+  now?: number
+): ChartPoint[] {
+  return downsamplePoints(
+    trimToDays(parseFullIranMarketHistory(payload, now), days, now),
+    days
+  );
+}
+
+async function fetchJson(
+  url: string,
+  cacheOption: { revalidate: number } | { noStore: true }
+): Promise<unknown> {
   const res = await fetch(url, {
     headers: { "User-Agent": "Currency-Tracker-App/1.0" },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    next: { revalidate },
+    ...("noStore" in cacheOption
+      ? { cache: "no-store" as const }
+      : { next: { revalidate: cacheOption.revalidate } }),
   });
   if (!res.ok) throw new Error(`${url} failed: ${res.status}`);
   return res.json();
 }
 
-export async function fetchLiveCurrencies(): Promise<{ data: CurrencyData[]; source: DataSource }> {
+export async function fetchLiveCurrencies(): Promise<{
+  data: CurrencyData[];
+  source: DataSource;
+  stale: boolean;
+}> {
+  let primary: CurrencyData[] = [];
+  let primaryError: unknown = null;
+
   try {
-    const data = parseTgjuLive(await fetchJson(TGJU_LIVE_URL, 30));
-    if (data.length === 0) throw new Error("TGJU returned no matching symbols");
+    primary = parseTgjuLive(await fetchJson(TGJU_LIVE_URL, { revalidate: 30 }));
+  } catch (err) {
+    primaryError = err;
+    console.error("TGJU live fetch failed:", err);
+  }
+
+  const allSymbolsPresent = primary.length === Object.keys(SYMBOLS).length;
+  if (allSymbolsPresent && hasCoreSymbols(primary)) {
+    return { data: primary, source: "tgju", stale: isSnapshotStale(primary, "tgju") };
+  }
+
+  let fallback: CurrencyData[] = [];
+  try {
+    fallback = parseIranMarketLive(
+      await fetchJson(`${IRAN_MARKET_BASE}/latest-toman.json`, { revalidate: 300 })
+    );
+  } catch (err) {
+    console.error("iran-market live fallback failed:", err);
+    if (hasCoreSymbols(primary)) {
+      return { data: primary, source: "tgju", stale: isSnapshotStale(primary, "tgju") };
+    }
+    throw primaryError ?? err;
+  }
+
+  const merged = mergeLiveCurrencies(primary, fallback);
+  if (merged.data.length === 0 || !hasCoreSymbols(merged.data)) {
+    throw new Error("Live currency feeds returned incomplete core symbols");
+  }
+  return {
+    data: merged.data,
+    source: merged.source,
+    stale: isSnapshotStale(merged.data, merged.source),
+  };
+}
+
+export async function fetchFullCurrencyHistoryUncached(
+  symbol: string
+): Promise<{ data: ChartPoint[]; source: DataSource }> {
+  const meta = Object.hasOwn(SYMBOLS, symbol) ? SYMBOLS[symbol] : undefined;
+  if (!meta) throw new Error("Unknown symbol");
+
+  try {
+    const url = `${TGJU_HISTORY_URL}/${meta.tgju}?length=${MAX_HISTORY_DAYS}`;
+    // Bypass Next's 2MB raw fetch cache; caller caches trimmed compact result instead.
+    const data = parseFullTgjuHistory(await fetchJson(url, { noStore: true }), meta);
+    if (data.length === 0) throw new Error("TGJU returned no history");
     return { data, source: "tgju" };
   } catch (tgjuError) {
-    console.error("TGJU live fetch failed, trying iran-market fallback:", tgjuError);
-    const data = parseIranMarketLive(await fetchJson(`${IRAN_MARKET_BASE}/latest-toman.json`, 300));
-    if (data.length === 0) throw new Error("iran-market returned no matching symbols");
+    console.error(`TGJU history fetch failed for ${symbol}, trying fallback:`, tgjuError);
+    if (!meta.iranMarket) throw tgjuError;
+    const data = parseFullIranMarketHistory(
+      await fetchJson(`${IRAN_MARKET_BASE}/history/${meta.iranMarket}.json`, {
+        noStore: true,
+      })
+    );
+    if (data.length === 0) throw new Error("No historical data available");
     return { data, source: "iran-market" };
   }
 }
@@ -691,23 +1048,11 @@ export async function fetchCurrencyHistory(
   symbol: string,
   rawDays: unknown
 ): Promise<{ data: ChartPoint[]; source: DataSource }> {
-  const meta = Object.hasOwn(SYMBOLS, symbol) ? SYMBOLS[symbol] : undefined;
-  if (!meta) throw new Error("Unknown symbol");
-
-  const days = clampDays(rawDays);
-  try {
-    const url = `${TGJU_HISTORY_URL}/${meta.tgju}?length=${Math.max(days, 2)}`;
-    const data = parseTgjuHistory(await fetchJson(url, 300), meta, days);
-    if (data.length === 0) throw new Error("TGJU returned no history");
-    return { data, source: "tgju" };
-  } catch (tgjuError) {
-    console.error("TGJU history fetch failed, trying iran-market fallback:", tgjuError);
-    if (!meta.iranMarket) throw tgjuError;
-    const data = parseIranMarketHistory(
-      await fetchJson(`${IRAN_MARKET_BASE}/history/${meta.iranMarket}.json`, 300),
-      days
-    );
-    if (data.length === 0) throw new Error("No historical data available");
-    return { data, source: "iran-market" };
-  }
+  const days = parseAllowedDays(rawDays);
+  if (days === null) throw new Error("Invalid days parameter");
+  const full = await fetchFullCurrencyHistoryUncached(symbol);
+  return {
+    data: downsamplePoints(trimToDays(full.data, days), days),
+    source: full.source,
+  };
 }

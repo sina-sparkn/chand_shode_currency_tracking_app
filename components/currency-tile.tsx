@@ -1,16 +1,17 @@
-"use client";
-
 import type { CurrencyData } from "@/lib/currencies";
-import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon } from "@phosphor-icons/react";
+import { formatPrice } from "@/lib/format";
+import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon } from "@phosphor-icons/react/ssr";
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "./asset-icon";
+
+export { formatPrice };
 
 export type TileTone = "default" | "gold" | "crypto";
 export type TileVariant = "spotlight" | "compact" | "mini";
 
 interface CurrencyTileProps {
   currency: CurrencyData;
-  onClick: () => void;
+  onClick?: () => void;
   variant?: TileVariant;
   tone?: TileTone;
   className?: string;
@@ -33,13 +34,6 @@ export function getUnitHint(currency: Pick<CurrencyData, "symbol" | "unit">): st
   return UNIT_HINT[currency.symbol] ?? currency.symbol;
 }
 
-export function formatPrice(price: number, padDecimals = false): string {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: padDecimals && price >= 1 ? 2 : 0,
-    maximumFractionDigits: price < 1 ? 6 : 2,
-  }).format(price);
-}
-
 export function CurrencyTile({
   currency,
   onClick,
@@ -47,7 +41,6 @@ export function CurrencyTile({
   tone = "default",
   className,
 }: CurrencyTileProps) {
-  // Base direction on displayed percent so 0.00% never shows a red/green arrow.
   const roundedPct = Number(currency.change_percent.toFixed(2));
   const isUp = roundedPct > 0;
   const isDown = roundedPct < 0;
@@ -88,6 +81,7 @@ export function CurrencyTile({
   return (
     <button
       type="button"
+      data-symbol={currency.symbol}
       onClick={onClick}
       className={cn(
         "bento-item group relative flex flex-col justify-between text-left w-full h-full border transition-all duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer",
@@ -98,7 +92,6 @@ export function CurrencyTile({
         className
       )}
     >
-      {/* Row 1: Icon left, % badge right — never collides at any width */}
       <div className="flex items-center justify-between gap-2 w-full">
         <AssetIcon
           currency={currency}
@@ -122,7 +115,6 @@ export function CurrencyTile({
         </span>
       </div>
 
-      {/* Row 2: Full asset name + unit hint */}
       <div className={cn("w-full", variant === "mini" ? "mt-2.5" : "mt-3.5")}>
         <p
           className={cn(
@@ -137,7 +129,6 @@ export function CurrencyTile({
         </p>
       </div>
 
-      {/* Row 3: Consistent price baseline */}
       <div className={cn("w-full", variant === "mini" ? "mt-3" : "mt-4")}>
         <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
           <span

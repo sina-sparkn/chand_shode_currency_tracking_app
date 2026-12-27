@@ -1,63 +1,18 @@
-"use client";
-
-import { useRef } from "react";
-import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
 import type { ChartPoint } from "@/lib/currencies";
-
-gsap.registerPlugin(useGSAP);
 
 interface HeroSparklineProps {
   points: ChartPoint[];
   isPositive: boolean;
   dark?: boolean;
+  error?: boolean;
 }
 
-export function HeroSparkline({ points, isPositive, dark = false }: HeroSparklineProps) {
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useGSAP(
-    () => {
-      const svg = wrapRef.current?.querySelector<SVGSVGElement>(".spark-svg");
-      const dot = wrapRef.current?.querySelector<HTMLSpanElement>(".spark-dot");
-      if (!svg) return;
-
-      const mm = gsap.matchMedia();
-      mm.add(
-        {
-          reduceMotion: "(prefers-reduced-motion: reduce)",
-          fullMotion: "(prefers-reduced-motion: no-preference)",
-        },
-        (ctx) => {
-          if (ctx.conditions?.reduceMotion) {
-            gsap.set(svg, { clipPath: "inset(0 0% 0 0)" });
-            if (dot) gsap.set(dot, { scale: 1, opacity: 1 });
-            return;
-          }
-          // Uniform horizontal clip-path sweep avoids uneven strokeDashoffset speed on non-uniform SVGs.
-          gsap.fromTo(
-            svg,
-            { clipPath: "inset(0 100% 0 0)" },
-            {
-              clipPath: "inset(0 0% 0 0)",
-              duration: 0.7,
-              ease: "power3.out",
-              clearProps: "clipPath",
-            }
-          );
-          if (dot) {
-            gsap.fromTo(
-              dot,
-              { scale: 0, opacity: 0 },
-              { scale: 1, opacity: 1, duration: 0.28, delay: 0.55, ease: "back.out(2)" }
-            );
-          }
-        }
-      );
-      return () => mm.revert();
-    },
-    { scope: wrapRef, dependencies: [points] }
-  );
+export function HeroSparkline({
+  points,
+  isPositive,
+  dark = false,
+  error = false,
+}: HeroSparklineProps) {
 
   if (points.length < 2) {
     return (
@@ -68,7 +23,7 @@ export function HeroSparkline({ points, isPositive, dark = false }: HeroSparklin
             : "h-28 w-full rounded-2xl bg-secondary/50 flex items-center justify-center text-xs text-muted-foreground"
         }
       >
-        Loading 30-day trend…
+        {error ? "30-day trend unavailable" : "Loading 30-day trend…"}
       </div>
     );
   }
@@ -105,7 +60,7 @@ export function HeroSparkline({ points, isPositive, dark = false }: HeroSparklin
   const gradientId = `${dark ? "dk" : "lt"}-${isPositive ? "up" : "dn"}`;
 
   return (
-    <div ref={wrapRef} className="w-full space-y-2.5">
+    <div className="w-full space-y-2.5">
       <div className="flex items-center justify-between text-xs tabular-nums">
         <span className={dark ? "text-[var(--hero-muted)]" : "text-muted-foreground"}>
           30-day trend

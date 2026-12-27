@@ -5,6 +5,7 @@ import {
   useContext,
   useState,
   useEffect,
+  useRef,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -49,6 +50,7 @@ export function PWAProvider({ children }: { children: ReactNode }) {
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [hasUpdate, setHasUpdate] = useState(false);
+  const userRequestedUpdateRef = useRef(false);
   const isStandalone = useSyncExternalStore(
     subscribeStandalone,
     () => window.matchMedia("(display-mode: standalone)").matches,
@@ -76,9 +78,29 @@ export function PWAProvider({ children }: { children: ReactNode }) {
 
     let refreshing = false;
     const handleControllerChange = () => {
-      if (!refreshing) {
-        refreshing = true;
-        window.location.reload();
+      if (!userRequestedUpdateRef.current || refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    };
+
+    const cacheLoadedAssets = async () => {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const worker = registration.active;
+        if (!worker) return;
+        const urls = performance
+          .getEntriesByType("resource")
+          .map((entry) => entry.name)
+          .filter(
+            (name) =>
+              name.startsWith(`${window.location.origin}/_next/static/`) ||
+              name.startsWith(`${window.location.origin}/icons/`)
+          );
+        if (urls.length > 0) {
+          worker.postMessage({ type: "CACHE_ASSETS", urls });
+        }
+      } catch {
+        // Non-critical offline warm-up.
       }
     };
 
@@ -105,6 +127,7 @@ export function PWAProvider({ children }: { children: ReactNode }) {
           });
         });
         navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
+        void cacheLoadedAssets();
       } catch (error) {
         console.error("SW registration failed:", error);
       }
@@ -144,7 +167,10 @@ export function PWAProvider({ children }: { children: ReactNode }) {
   const updateApp = () => {
     if (!("serviceWorker" in navigator)) return;
     void navigator.serviceWorker.getRegistration().then((registration) => {
-      registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
+      if (registration?.waiting) {
+        userRequestedUpdateRef.current = true;
+        registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      }
     });
   };
 

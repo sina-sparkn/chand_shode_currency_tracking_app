@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { CurrencyData } from "@/lib/currencies";
+import { formatPrice, parseConverterAmount } from "@/lib/format";
 import { ArrowsLeftRightIcon, CaretDownIcon } from "@phosphor-icons/react";
 
 interface QuickConverterProps {
@@ -75,11 +76,9 @@ export function QuickConverter({ currencies }: QuickConverterProps) {
 
   const unitPriceInToman =
     asset.unit === "تومان" ? asset.price : asset.price * usdRate;
-  const parsed = Number(amount.replace(/,/g, ""));
-  const valid = Number.isFinite(parsed) && parsed >= 0;
-
+  const parsed = parseConverterAmount(amount);
   const result =
-    !valid || unitPriceInToman <= 0
+    parsed === null || unitPriceInToman <= 0
       ? 0
       : toToman
       ? parsed * unitPriceInToman
@@ -87,9 +86,7 @@ export function QuickConverter({ currencies }: QuickConverterProps) {
 
   const formattedResult = toToman
     ? Math.round(result).toLocaleString("en-US")
-    : result.toLocaleString("en-US", {
-        maximumFractionDigits: result < 1 ? 6 : 2,
-      });
+    : formatPrice(result);
 
   return (
     <div className="bento-item w-full rounded-[24px] p-5 flex flex-col justify-between bg-[var(--cobalt-bg)] text-[var(--cobalt-fg)] h-full min-h-[168px]">

@@ -1,12 +1,10 @@
-"use client";
-
 import type { CurrencyData } from "@/lib/currencies";
+import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { formatPrice } from "./currency-tile";
 
 interface MarketTickerProps {
   currencies: CurrencyData[];
-  onSelect: (currency: CurrencyData) => void;
+  onSelect?: (currency: CurrencyData) => void;
 }
 
 const TICKER_SYMBOLS = [
@@ -50,7 +48,8 @@ export function MarketTicker({ currencies, onSelect }: MarketTickerProps) {
             <button
               key={`${c.symbol}-${idx}`}
               type="button"
-              onClick={() => onSelect(c)}
+              data-symbol={c.symbol}
+              onClick={onSelect ? () => onSelect(c) : undefined}
               aria-hidden={idx >= items.length}
               tabIndex={idx >= items.length ? -1 : 0}
               className="inline-flex items-center gap-2.5 px-5 py-2.5 text-xs whitespace-nowrap hover:bg-secondary/60 transition-colors cursor-pointer border-r border-border"
