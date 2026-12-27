@@ -1,9 +1,6 @@
-// Dynamic cache version based on build time or deployment
-const CACHE_VERSION = "v1.2.0"; // Update this manually for each deployment
+// Dynamic cache version updated by scripts/update-sw-version.js
+const CACHE_VERSION = "v1.2.0";
 const CACHE_NAME = `currency-tracker-${CACHE_VERSION}`;
-
-// Add timestamp for cache busting
-const BUILD_TIME = Date.now();
 
 const urlsToCache = [
   "/",
@@ -42,8 +39,12 @@ self.addEventListener("install", (event) => {
       return cache.addAll(urlsToCache);
     })
   );
-  // Force activation of new service worker
-  self.skipWaiting();
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 // Fetch event - serve from cache when offline

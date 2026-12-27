@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Download, Check } from "lucide-react";
+import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { usePWA } from "@/hooks/use-pwa";
 
 export function PWAInstallButton() {
@@ -17,13 +17,14 @@ export function PWAInstallButton() {
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="sm"
-      className="cursor-pointer bg-white hover:text-zinc-800 hover:dark:text-zinc-200 hover:bg-white darlhover:text- rounded-full hover:scale-105 transition-all"
       onClick={showInstallPrompt}
+      aria-label="Install app"
+      className="cursor-pointer h-8 px-2.5 sm:px-3 rounded-full text-xs font-medium text-foreground hover:bg-secondary gap-1.5"
     >
-      <Download className="h-4 w-4" />
-      Install
+      <DownloadSimpleIcon weight="bold" className="h-3.5 w-3.5" />
+      <span className="hidden sm:inline">Install</span>
     </Button>
   );
 }

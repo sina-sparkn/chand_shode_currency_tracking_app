@@ -1,27 +1,57 @@
 import type React from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { Suspense } from "react";
 import "./globals.css";
-import { Quicksand } from "next/font/google";
+import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
 import { PWAProvider } from "@/components/pwa-provider";
 
-const quicksand = Quicksand({
+const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-bricolage",
 });
 
+const instrument = Instrument_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-instrument",
+});
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#eceef2" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c0c0c" },
+  ],
+};
+
 export const metadata: Metadata = {
-  metadataBase: new URL('https://cheghadshod.ir'),
+  metadataBase: new URL("https://cheghadshod.ir"),
   title: {
-    default: "چقدر شد؟ | قیمت ارز و طلا | Currency & Gold Tracker",
-    template: "%s | چقدر شد؟"
+    default: "Cheghad — Iran currency, gold and crypto prices",
+    template: "%s | Cheghad",
   },
-  description: "قیمت لحظه‌ای ارز، طلا و سکه در ایران. پیگیری نرخ ارز، قیمت طلا و سکه با به‌روزرسانی خودکار. Real-time currency, gold and coin prices in Iran.",
+  description:
+    "Live open-market exchange rates, gold, coins, and crypto prices in Iran with daily historical charts.",
   keywords: [
-    "قیمت ارز", "قیمت یورو", "قیمت دلار", "قیمت طلا", "قیمت سکه", "نرخ ارز", "ارز دیجیتال", "طلا و جواهر",
-    "currency prices", "gold prices", "exchange rates", "Iran currency", "Iran gold",
-    "real-time prices", "financial tracker", "PWA", "cheghadshod", "چقدر شد"
+    "قیمت ارز",
+    "قیمت یورو",
+    "قیمت دلار",
+    "قیمت طلا",
+    "قیمت سکه",
+    "نرخ ارز",
+    "ارز دیجیتال",
+    "currency prices",
+    "gold prices",
+    "Iran currency",
+    "Iran gold",
+    "cheghadshod",
+    "چقدر شد",
   ],
   authors: [{ name: "Sina Zare", url: "https://github.com/sina-sparkn" }],
   creator: "Sina Zare",
@@ -32,53 +62,40 @@ export const metadata: Metadata = {
     googleBot: {
       index: true,
       follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
     },
   },
   alternates: {
-    canonical: 'https://cheghadshod.ir',
-    languages: {
-      'fa-IR': 'https://cheghadshod.ir/fa',
-      'en-US': 'https://cheghadshod.ir/en',
-    },
+    canonical: "https://cheghadshod.ir",
   },
   openGraph: {
-    title: "چقدر شد؟ | قیمت ارز و طلا | Currency & Gold Tracker",
-    description: "قیمت لحظه‌ای ارز، طلا و سکه در ایران. پیگیری نرخ ارز، قیمت طلا و سکه با به‌روزرسانی خودکار.",
+    title: "Cheghad — Iran currency, gold and crypto prices",
+    description:
+      "Live open-market exchange rates, gold, coins, and crypto prices in Iran with daily historical charts.",
     type: "website",
     locale: "fa_IR",
     siteName: "چقدر شد؟",
     url: "https://cheghadshod.ir",
     images: [
       {
-        url: "https://cheghadshod.ir/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "چقدر شد؟ - قیمت ارز و طلا",
+        url: "https://cheghadshod.ir/screenshot.png",
+        width: 1280,
+        height: 720,
+        alt: "Cheghad currency, gold and crypto tracker",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "چقدر شد؟ | قیمت ارز و طلا | Currency & Gold Tracker",
-    description: "قیمت لحظه‌ای ارز، طلا و سکه در ایران. پیگیری نرخ ارز، قیمت طلا و سکه با به‌روزرسانی خودکار.",
-    images: ["https://cheghadshod.ir/og-image.png"],
+    title: "Cheghad — Iran currency, gold and crypto prices",
+    description:
+      "Live open-market exchange rates, gold, coins, and crypto prices in Iran.",
+    images: ["https://cheghadshod.ir/screenshot.png"],
     creator: "@sina_sparkn",
   },
   manifest: "/manifest.json",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
-  ],
-  viewport: {
-    width: "device-width",
-    initialScale: 1,
-    maximumScale: 1,
-    userScalable: false,
-    viewportFit: "cover",
-  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -86,19 +103,10 @@ export const metadata: Metadata = {
   },
   other: {
     "mobile-web-app-capable": "yes",
-    "apple-mobile-web-app-capable": "yes",
-    "apple-mobile-web-app-status-bar-style": "default",
-    "apple-mobile-web-app-title": "چقدر شد؟",
-    "msapplication-TileColor": "#000000",
+    "msapplication-TileColor": "#0b5fff",
     "msapplication-config": "/browserconfig.xml",
     "application-name": "چقدر شد؟",
     "msapplication-TileImage": "/web-app-manifest-192x192.png",
-    "theme-color": "#000000",
-  },
-  verification: {
-    google: "your-google-verification-code",
-    yandex: "your-yandex-verification-code",
-    yahoo: "your-yahoo-verification-code",
   },
   category: "finance",
   classification: "currency tracker, financial app",
@@ -116,56 +124,48 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${bricolage.variable} ${instrument.variable}`}
+      suppressHydrationWarning
+    >
       <head>
-        <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/web-app-manifest-192x192.png" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="چقدر شد؟" />
-        <meta name="msapplication-TileColor" content="#000000" />
-        <meta name="msapplication-TileImage" content="/web-app-manifest-192x192.png" />
-        <meta name="theme-color" content="#000000" />
-        <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="application-name" content="چقدر شد؟" />
-        <meta name="msapplication-config" content="/browserconfig.xml" />
-
-        {/* Structured Data for SEO */}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
               "@context": "https://schema.org",
               "@type": "WebApplication",
-              "name": "چقدر شد؟",
-              "alternateName": "Currency & Gold Tracker",
-              "description": "قیمت لحظه‌ای ارز، طلا و سکه در ایران",
-              "url": "https://cheghadshod.ir",
-              "applicationCategory": "FinanceApplication",
-              "operatingSystem": "Web Browser",
-              "offers": {
+              name: "چقدر شد؟",
+              alternateName: "Cheghad Currency & Gold Tracker",
+              description: "قیمت لحظه‌ای ارز، طلا و سکه در ایران",
+              url: "https://cheghadshod.ir",
+              applicationCategory: "FinanceApplication",
+              operatingSystem: "Web Browser",
+              offers: {
                 "@type": "Offer",
-                "price": "0",
-                "priceCurrency": "IRR"
+                price: "0",
+                priceCurrency: "IRR",
               },
-              "author": {
+              author: {
                 "@type": "Person",
-                "name": "Sina Zare",
-                "url": "https://github.com/sina-sparkn"
+                name: "Sina Zare",
+                url: "https://github.com/sina-sparkn",
               },
-              "publisher": {
+              publisher: {
                 "@type": "Organization",
-                "name": "چقدر شد؟",
-                "url": "https://cheghadshod.ir"
+                name: "چقدر شد؟",
+                url: "https://cheghadshod.ir",
               },
-              "sameAs": [
-                "https://github.com/sina-sparkn/chand_shode_currency_tracking_app"
-              ]
-            })
+              sameAs: [
+                "https://github.com/sina-sparkn/chand_shode_currency_tracking_app",
+              ],
+            }),
           }}
         />
       </head>
-      <body className={quicksand.className}>
+      <body>
         <ThemeProvider
           attribute="class"
           defaultTheme="system"

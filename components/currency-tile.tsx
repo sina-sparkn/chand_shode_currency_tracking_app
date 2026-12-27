@@ -1,162 +1,168 @@
 "use client";
 
-import type { CurrencyData } from "@/app/page";
-import { Card } from "@/components/ui/card";
-import { Triangle, Minus } from "lucide-react";
+import type { CurrencyData } from "@/lib/currencies";
+import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
-import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
+import { AssetIcon } from "./asset-icon";
+
+export type TileTone = "default" | "gold" | "crypto";
+export type TileVariant = "spotlight" | "compact" | "mini";
 
 interface CurrencyTileProps {
   currency: CurrencyData;
   onClick: () => void;
-  isLoading?: boolean;
-  index?: number;
+  variant?: TileVariant;
+  tone?: TileTone;
+  className?: string;
+}
+
+const UNIT_HINT: Record<string, string> = {
+  JPY: "100 yen",
+  IR_GOLD_18K: "per gram",
+  IR_GOLD_24K: "per gram",
+  IR_GOLD_MELTED: "per mesghal",
+  XAUUSD: "per troy oz",
+  IR_COIN_1G: "1g coin",
+  IR_COIN_QUARTER: "quarter coin",
+  IR_COIN_HALF: "half coin",
+  IR_COIN_EMAMI: "full coin",
+  IR_COIN_BAHAR: "full coin",
+};
+
+export function getUnitHint(currency: Pick<CurrencyData, "symbol" | "unit">): string {
+  return UNIT_HINT[currency.symbol] ?? currency.symbol;
+}
+
+export function formatPrice(price: number, padDecimals = false): string {
+  return new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: padDecimals && price >= 1 ? 2 : 0,
+    maximumFractionDigits: price < 1 ? 6 : 2,
+  }).format(price);
 }
 
 export function CurrencyTile({
   currency,
   onClick,
-  isLoading = false,
-  index = 0,
+  variant = "compact",
+  tone = "default",
+  className,
 }: CurrencyTileProps) {
-  const isPositive = currency.change_value >= 0 || currency.change_percent >= 0;
+  // Base direction on displayed percent so 0.00% never shows a red/green arrow.
+  const roundedPct = Number(currency.change_percent.toFixed(2));
+  const isUp = roundedPct > 0;
+  const isDown = roundedPct < 0;
+  const isToman = currency.unit === "تومان";
 
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 10,
-    }).format(price);
-  };
+  const surfaceClass =
+    tone === "gold"
+      ? "bg-[var(--gold-card)] border-[var(--gold-border)] text-[var(--gold-ink)] hover:border-[#c8aa6d]"
+      : tone === "crypto"
+      ? "bg-[var(--crypto-card)] border-[var(--crypto-border)] text-[var(--crypto-ink)] hover:border-primary/45"
+      : "bg-card border-border text-foreground hover:border-primary/45";
+
+  const mutedClass =
+    tone === "gold"
+      ? "text-[var(--gold-muted)]"
+      : tone === "crypto"
+      ? "text-[var(--crypto-muted)]"
+      : "text-muted-foreground";
+
+  const badgeClass =
+    isUp
+      ? "bg-success/12 text-success"
+      : isDown
+      ? "bg-destructive/12 text-destructive"
+      : tone === "gold"
+      ? "bg-[#e5d8b8]/70 text-[var(--gold-muted)] dark:bg-white/8"
+      : "bg-secondary text-muted-foreground";
+
+  const todayNote =
+    variant !== "spotlight"
+      ? null
+      : Math.abs(currency.change_value) === 0 && !isUp && !isDown
+      ? "Unchanged today"
+      : currency.category === "cryptocurrency"
+      ? `${isUp ? "+" : ""}${currency.change_percent.toFixed(2)}% in 24h`
+      : `${currency.change_value > 0 ? "+" : ""}${formatPrice(currency.change_value)} Toman today`;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.9 }}
-      animate={
-        isLoading ? { opacity: 0.7, scale: 1 } : { opacity: 1, scale: 1 }
-      }
-      transition={{
-        duration: 0.2,
-        ease: [0.25, 0.46, 0.45, 0.94],
-        type: "spring",
-        stiffness: 100,
-        damping: 15,
-      }}
-      whileHover={{
-        scale: 1.03,
-        transition: { duration: 0.15 },
-      }}
-      whileTap={{ scale: 0.98 }}
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "bento-item group relative flex flex-col justify-between text-left w-full h-full border transition-all duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer",
+        surfaceClass,
+        variant === "spotlight" && "rounded-[24px] p-5 min-h-[168px]",
+        variant === "compact" && "rounded-[18px] p-4 min-h-[144px]",
+        variant === "mini" && "rounded-[16px] p-3.5 min-h-[122px]",
+        className
+      )}
     >
-      <Card
-        className={cn(
-          "p-4 cursor-pointer transition-all dark:bg-zinc-950 bg-white shadow-none duration-200 aspect-square border border-zinc-200 dark:border-zinc-800",
-          isLoading && "animate-pulse"
-        )}
-        onClick={onClick}
-      >
-        <div className="flex items-start justify-between mb-2">
-          <motion.div
-            className="w-10 h-10 rounded-full border overflow-hidden flex items-center justify-center text-zinc-900 dark:text-white"
-            whileHover={{ rotate: 5, scale: 1.1 }}
-            transition={{ duration: 0.2 }}
-            style={
-              currency.category === "cryptocurrency"
-                ? { backgroundColor: currency.color }
-                : {}
-            }
-          >
-            {currency.icon.includes("http") ? (
-              <img
-                src={currency.icon}
-                alt={`${currency.symbol} icon`}
-                className={`${
-                  currency.category === "cryptocurrency" ? "" : ""
-                } "h-full"`}
-              />
-            ) : (
-              <span className={isLoading ? "opacity-50" : ""}>
-                {currency.icon}
-              </span>
-            )}
-          </motion.div>
-          <motion.div
-            className={cn(
-              "flex items-center gap-1",
-              isPositive
-                ? Math.abs(currency.change_value) > 0
-                  ? "text-destructive"
-                  : "text-zinc-600"
-                : "text-success"
-            )}
-            initial={{ opacity: 0 }}
-            animate={isLoading ? { opacity: 0.5, x: 0 } : { opacity: 1, x: 0 }}
-            transition={{ delay: 0.03 + index * 0.01, duration: 0.4 }}
-          >
-            {isLoading ? (
-              <div className="flex items-center gap-1">
-                <Skeleton className="w-3 h-3 rounded" />
-                <Skeleton className="w-8 h-3 rounded" />
-              </div>
-            ) : (
-              <>
-                {isPositive ? (
-                  Math.abs(currency.change_value) > 0 ? (
-                    <Triangle className="w-3 h-3 fill-destructive" />
-                  ) : (
-                    <Minus className="w-3 h-3 scale-y-200 text-zinc-600 fill-zinc-600" />
-                  )
-                ) : (
-                  <Triangle className="w-3 h-3 rotate-180 fill-success" />
-                )}
-                <span className="text-xs font-medium ">
-                  {currency.category !== "cryptocurrency" ? (
-                    <>{Math.abs(currency.change_value).toLocaleString()}</>
-                  ) : (
-                    <>{Math.abs(currency.change_percent).toLocaleString()}%</>
-                  )}
-                </span>
-              </>
-            )}
-          </motion.div>
-        </div>
+      {/* Row 1: Icon left, % badge right — never collides at any width */}
+      <div className="flex items-center justify-between gap-2 w-full">
+        <AssetIcon
+          currency={currency}
+          size={variant === "spotlight" ? "md" : "sm"}
+        />
+        <span
+          className={cn(
+            "inline-flex items-center gap-0.5 font-semibold tabular-nums rounded-full shrink-0",
+            variant === "mini" ? "text-[11px] px-1.5 py-0.5" : "text-xs px-2 py-0.5",
+            badgeClass
+          )}
+        >
+          {isUp ? (
+            <ArrowUpRightIcon weight="bold" className="h-3 w-3" aria-hidden="true" />
+          ) : isDown ? (
+            <ArrowDownRightIcon weight="bold" className="h-3 w-3" aria-hidden="true" />
+          ) : (
+            <MinusIcon weight="bold" className="h-3 w-3" aria-hidden="true" />
+          )}
+          {Math.abs(roundedPct).toFixed(2)}%
+        </span>
+      </div>
 
-        <div className="space-y-1 mt-auto">
-          <motion.div
-            className="flex items-center gap-2"
-            initial={{ opacity: 0 }}
-            animate={isLoading ? { opacity: 0.7, y: 0 } : { opacity: 1, y: 0 }}
-            transition={{ delay: 0.03 + index * 0.01, duration: 0.4 }}
+      {/* Row 2: Full asset name + unit hint */}
+      <div className={cn("w-full", variant === "mini" ? "mt-2.5" : "mt-3.5")}>
+        <p
+          className={cn(
+            "font-semibold leading-snug truncate",
+            variant === "spotlight" ? "text-[15px]" : "text-sm"
+          )}
+        >
+          {currency.name_en}
+        </p>
+        <p className={cn("text-xs truncate", mutedClass)}>
+          {getUnitHint(currency)}
+        </p>
+      </div>
+
+      {/* Row 3: Consistent price baseline */}
+      <div className={cn("w-full", variant === "mini" ? "mt-3" : "mt-4")}>
+        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
+          <span
+            className={cn(
+              "font-[family-name:var(--font-display)] font-bold tracking-tight tabular-nums leading-none",
+              variant === "spotlight" && "text-2xl sm:text-[26px]",
+              variant === "compact" && "text-lg sm:text-[21px]",
+              variant === "mini" && "text-base"
+            )}
           >
-            <span
-              className={cn(
-                "text-xs text-muted-foreground",
-                isLoading && "opacity-70"
-              )}
-            >
-              {currency.name_en}
+            {!isToman ? "$" : ""}
+            {formatPrice(currency.price, !isToman)}
+          </span>
+          {isToman && (
+            <span className={cn("text-[11px] font-medium", mutedClass)}>
+              Toman
             </span>
-            <span className="text-xs text-muted-foreground font-mono"></span>
-          </motion.div>
-          <motion.div
-            className="flex items-center gap-2 flex-row-reverse text-left w-fit"
-            initial={{ opacity: 0 }}
-            animate={isLoading ? { opacity: 0.7, y: 0 } : { opacity: 1, y: 0 }}
-            transition={{ delay: 0.03 + index * 0.01, duration: 0.4 }}
-          >
-            <div className="text-2xl font-bold text-foreground flex">
-              {isLoading ? (
-                <Skeleton className="w-20 h-8 rounded" />
-              ) : (
-                formatPrice(currency.price)
-              )}
-              {currency.category === "cryptocurrency" && (
-                <span className="text-zinc-600 text-sm">$</span>
-              )}
-            </div>
-          </motion.div>
+          )}
         </div>
-      </Card>
-    </motion.div>
+        {todayNote && (
+          <p className={cn("mt-1.5 text-xs tabular-nums truncate", mutedClass)}>
+            {todayNote}
+          </p>
+        )}
+      </div>
+    </button>
   );
 }

@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { RefreshCw, Download } from 'lucide-react';
+import { ArrowsClockwiseIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 
 interface UpdateNotificationProps {
     hasUpdate: boolean;
@@ -12,15 +12,9 @@ interface UpdateNotificationProps {
 }
 
 export function UpdateNotification({ hasUpdate, onUpdate, onCheckUpdate }: UpdateNotificationProps) {
-    const [showNotification, setShowNotification] = useState(false);
+    const [dismissed, setDismissed] = useState(false);
 
-    useEffect(() => {
-        if (hasUpdate) {
-            setShowNotification(true);
-        }
-    }, [hasUpdate]);
-
-    if (!showNotification) {
+    if (!hasUpdate || dismissed) {
         return null;
     }
 
@@ -28,7 +22,7 @@ export function UpdateNotification({ hasUpdate, onUpdate, onCheckUpdate }: Updat
         <Card className="fixed bottom-4 right-4 w-80 z-50 shadow-lg border-2 border-blue-500">
             <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-blue-600">
-                    <Download className="h-5 w-5" />
+                    <DownloadSimpleIcon weight="bold" className="h-5 w-5" />
                     Update Available
                 </CardTitle>
                 <CardDescription>
@@ -41,12 +35,12 @@ export function UpdateNotification({ hasUpdate, onUpdate, onCheckUpdate }: Updat
                         onClick={onUpdate}
                         className="flex-1 bg-blue-600 hover:bg-blue-700"
                     >
-                        <RefreshCw className="h-4 w-4 mr-2" />
+                        <ArrowsClockwiseIcon weight="bold" className="h-4 w-4 mr-2" />
                         Update Now
                     </Button>
                     <Button
                         variant="outline"
-                        onClick={() => setShowNotification(false)}
+                        onClick={() => setDismissed(true)}
                         className="flex-1"
                     >
                         Later

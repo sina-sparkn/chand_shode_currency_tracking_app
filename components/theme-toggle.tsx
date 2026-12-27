@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { MonitorSpeakerIcon, Moon, Sun } from "lucide-react";
+import { MonitorIcon, MoonIcon, SunIcon } from "@phosphor-icons/react";
 import { useTheme } from "next-themes";
 
 import { Button } from "@/components/ui/button";
@@ -19,38 +19,29 @@ export function ThemeToggle() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon"
-          className="border bg-white cursor-pointer dark:border-zinc-900 hover:text-zinc-800 hover:dark:text-zinc-200 rounded-full"
+          className="h-8 w-8 cursor-pointer rounded-full text-foreground hover:bg-secondary"
         >
-          <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-          <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-          <span className="sr-only">تغییر تم</span>
+          <SunIcon weight="bold" className="h-[1rem] w-[1rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
+          <MoonIcon weight="bold" className="absolute h-[1rem] w-[1rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+          <span className="sr-only">Switch theme</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="divide-y *:cursor-pointer dark:bg-zinc-950 dark:border-zinc-900 bg-white"
+        className="divide-y divide-border *:cursor-pointer bg-card border-border"
       >
-        <DropdownMenuItem
-          className="hover:bg-transparent hover:text-zinc-700 hover:dark:text-zinc-200 dark:border-zinc-900"
-          onClick={() => setTheme("light")}
-        >
-          <Sun />
+        <DropdownMenuItem onClick={() => setTheme("light")}>
+          <SunIcon weight="bold" />
           Light
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className="hover:bg-transparent hover:text-zinc-700 hover:dark:text-zinc-200 dark:border-zinc-900"
-          onClick={() => setTheme("dark")}
-        >
-          <Moon />
+        <DropdownMenuItem onClick={() => setTheme("dark")}>
+          <MoonIcon weight="bold" />
           Dark
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className="hover:bg-transparent hover:text-zinc-700 hover:dark:text-zinc-200 dark:border-zinc-900"
-          onClick={() => setTheme("system")}
-        >
-          <MonitorSpeakerIcon />
+        <DropdownMenuItem onClick={() => setTheme("system")}>
+          <MonitorIcon weight="bold" />
           System
         </DropdownMenuItem>
       </DropdownMenuContent>

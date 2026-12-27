@@ -1,18 +1,25 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import type { CurrencyData } from "@/app/page";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { Button } from "@/components/ui/button";
-import { X, TrendingUp, TrendingDown, Triangle } from "lucide-react";
-import { cn, getJalaliDateRange, mapCurrencyToNavasanItem } from "@/lib/utils";
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useLayoutEffect,
+  useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import gsap from "gsap";
+import { useGSAP } from "@gsap/react";
+import type { ChartPoint, CurrencyData } from "@/lib/currencies";
+import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon, XIcon } from "@phosphor-icons/react";
+import { cn } from "@/lib/utils";
 import { CurrencyChart } from "./currency-chart";
-import { motion, AnimatePresence } from "framer-motion";
+import { AssetIcon } from "./asset-icon";
+import { formatPrice, getUnitHint } from "./currency-tile";
+
+gsap.registerPlugin(useGSAP);
 
 interface CurrencyDrawerProps {
   currency: CurrencyData | null;
@@ -22,6 +29,17 @@ interface CurrencyDrawerProps {
 
 type TimeFilter = "1D" | "1W" | "1M" | "1Y" | "5Y" | "All";
 
+const TIME_FILTER_DAYS: Record<TimeFilter, number> = {
+  "1D": 1,
+  "1W": 7,
+  "1M": 30,
+  "1Y": 365,
+  "5Y": 1825,
+  All: 3650,
+};
+
+const TIME_FILTERS: TimeFilter[] = ["1D", "1W", "1M", "1Y", "5Y", "All"];
+
 export function CurrencyDrawer({
   currency,
   isOpen,
@@ -29,425 +47,464 @@ export function CurrencyDrawer({
 }: CurrencyDrawerProps) {
   const [selectedTimeFilter, setSelectedTimeFilter] =
     useState<TimeFilter>("1Y");
-  const [chartData, setChartData] = useState<
-    Array<{ time: string; price: number }>
-  >([]);
+  const [chartData, setChartData] = useState<ChartPoint[]>([]);
+  const [chartSource, setChartSource] = useState<string | null>(null);
   const [isLoadingChart, setIsLoadingChart] = useState(false);
   const [hoveredPrice, setHoveredPrice] = useState<number | null>(null);
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
 
-  const timeFilters: TimeFilter[] = ["1D", "1W", "1M", "1Y", "5Y", "All"];
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const priceRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const filterBtnRefs = useRef<Partial<Record<TimeFilter, HTMLButtonElement | null>>>({});
+  const pillReadyRef = useRef(false);
+  const closingRef = useRef(false);
+
+  // Drag state stored in refs so pointermove stays at locked 60/120fps without React re-renders.
+  const dragRef = useRef<{
+    active: boolean;
+    startY: number;
+    lastY: number;
+    lastTime: number;
+    offset: number;
+    velocity: number;
+  }>({ active: false, startY: 0, lastY: 0, lastTime: 0, offset: 0, velocity: 0 });
+
+  const animateClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef.current;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!sheet || reduce) {
+      closingRef.current = false;
+      onClose();
+      return;
+    }
+    const tl = gsap.timeline({
+      onComplete: () => {
+        closingRef.current = false;
+        onClose();
+      },
+    });
+    tl.to(
+      sheet,
+      { y: sheet.offsetHeight || 600, duration: 0.28, ease: "power3.in" },
+      0
+    );
+    if (backdrop) {
+      tl.to(backdrop, { opacity: 0, duration: 0.24, ease: "power2.in" }, 0);
+    }
+  }, [onClose]);
+
+  // Lock page scroll & handle Escape while open
+  useEffect(() => {
+    if (!isOpen || !currency) return;
+    closingRef.current = false;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") animateClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [isOpen, currency, animateClose]);
+
+  // Smooth slide-up entrance when sheet opens
+  useGSAP(
+    () => {
+      if (!isOpen || !currency || !sheetRef.current) return;
+      const sheet = sheetRef.current;
+      const backdrop = backdropRef.current;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduce) {
+        gsap.set(sheet, { y: 0 });
+        if (backdrop) gsap.set(backdrop, { opacity: 1 });
+        return;
+      }
+      gsap.fromTo(
+        sheet,
+        { y: "100%" },
+        { y: 0, duration: 0.38, ease: "power3.out", clearProps: "transform" }
+      );
+      if (backdrop) {
+        gsap.fromTo(
+          backdrop,
+          { opacity: 0 },
+          { opacity: 1, duration: 0.26, ease: "power2.out" }
+        );
+      }
+    },
+    { dependencies: [isOpen, currency?.symbol] }
+  );
+
+  // Glide the active timeframe pill smoothly
+  useLayoutEffect(() => {
+    if (!isOpen || !currency) return;
+    const btn = filterBtnRefs.current[selectedTimeFilter];
+    const pill = pillRef.current;
+    if (!btn || !pill) return;
+
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!pillReadyRef.current || reduce) {
+      pillReadyRef.current = true;
+      gsap.set(pill, { x: btn.offsetLeft, width: btn.offsetWidth });
+      return;
+    }
+    gsap.to(pill, {
+      x: btn.offsetLeft,
+      width: btn.offsetWidth,
+      duration: 0.3,
+      ease: "power3.out",
+      overwrite: "auto",
+    });
+  }, [selectedTimeFilter, isOpen, currency]);
 
   useEffect(() => {
-    if (currency && isOpen) {
-      fetchChartData();
-    }
+    if (!isOpen) pillReadyRef.current = false;
+  }, [isOpen]);
+
+  // Fetch historical OHLC data
+  useEffect(() => {
+    if (!currency || !isOpen) return;
+    let cancelled = false;
+
+    const fetchChartData = async () => {
+      setIsLoadingChart(true);
+      setHoveredPrice(null);
+      try {
+        const response = await fetch(
+          `/api/currencies/${encodeURIComponent(currency.symbol)}/history?days=${TIME_FILTER_DAYS[selectedTimeFilter]}`
+        );
+        if (!response.ok) throw new Error(`API request failed: ${response.status}`);
+        const data = await response.json();
+        const transformed: ChartPoint[] = Array.isArray(data)
+          ? data.filter((entry: ChartPoint) => entry.price > 0 && entry.time)
+          : [];
+        if (!cancelled) {
+          setChartData(transformed);
+          setChartSource(response.headers.get("X-Data-Source"));
+        }
+      } catch (error) {
+        console.error("Failed to fetch chart data:", error);
+        if (!cancelled) {
+          setChartData([]);
+          setChartSource(null);
+        }
+      } finally {
+        if (!cancelled) setIsLoadingChart(false);
+      }
+    };
+
+    void fetchChartData();
+    return () => {
+      cancelled = true;
+    };
   }, [currency, selectedTimeFilter, isOpen]);
 
-  // Debug: Monitor chartData changes
-  useEffect(() => {}, [chartData]);
+  const handleHover = useCallback((price: number | null) => {
+    setHoveredPrice((prev) => (prev === price ? prev : price));
+  }, []);
 
-  const fetchChartData = async () => {
-    if (!currency) return;
+  // Drag-down gesture handlers (tracks pointer 1:1 via GSAP, flick or pull to dismiss)
+  const onDragStart = (e: ReactPointerEvent<HTMLElement>) => {
+    if (closingRef.current) return;
+    // Allow dragging from the grab zone anytime; avoid stealing clicks on buttons inside.
+    if ((e.target as HTMLElement).closest("button")) return;
+    dragRef.current = {
+      active: true,
+      startY: e.clientY,
+      lastY: e.clientY,
+      lastTime: performance.now(),
+      offset: 0,
+      velocity: 0,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
 
-    setIsLoadingChart(true);
-    try {
-      // Try to fetch real data from the API
-      let timeFilter = selectedTimeFilter;
-      if (timeFilter === "All") {
-        // For "All" time, we'll use a longer period
-        timeFilter = "5Y";
-      }
+  const onDragMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag.active || !sheetRef.current) return;
+    const now = performance.now();
+    const dt = Math.max(now - drag.lastTime, 1);
+    const dy = e.clientY - drag.startY;
+    drag.velocity = (e.clientY - drag.lastY) / dt;
+    drag.lastY = e.clientY;
+    drag.lastTime = now;
 
-      const { start, end } = getJalaliDateRange(timeFilter);
-      const item = mapCurrencyToNavasanItem(currency.symbol);
+    // Slight resistance when pulling upward; 1:1 when pulling down.
+    const offset = dy >= 0 ? dy : dy * 0.16;
+    drag.offset = offset;
+    gsap.set(sheetRef.current, { y: offset });
 
-      const response = await fetch("/api/currencies", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ item, start, end }),
-      });
+    if (backdropRef.current && dy >= 0) {
+      const h = sheetRef.current.offsetHeight || 500;
+      const progress = Math.min(dy / (h * 0.75), 1);
+      gsap.set(backdropRef.current, { opacity: 1 - progress });
+    }
+  };
 
-      if (!response.ok) {
-        throw new Error(`API request failed: ${response.status}`);
-      }
+  const onDragEnd = () => {
+    const drag = dragRef.current;
+    if (!drag.active || !sheetRef.current) return;
+    drag.active = false;
 
-      const data = await response.json();
-
-      // Transform the data to match our chart format
-      const transformedData = data
-        .map((item: any) => ({
-          time: item.time, // Use the time field directly from API response
-          price: item.price, // Use the price field directly from API response
-        }))
-        .filter((item: any) => item.price > 0 && item.time); // Filter out invalid data
-
-      if (transformedData.length === 0) {
-        throw new Error("No valid data received from API");
-      }
-
-      setChartData(transformedData);
-      setIsLoadingChart(false);
+    const shouldClose = drag.offset > 110 || drag.velocity > 0.55;
+    if (shouldClose) {
+      animateClose();
       return;
-    } catch (error) {
-      console.error("Failed to fetch real chart data:", error);
     }
 
-    // Fallback to mock data if API fails or returns no data
-    try {
-      const mockData = generateMockChartData(
-        currency.price,
-        selectedTimeFilter
-      );
-      setChartData(mockData);
-    } catch (error) {
-      console.error("Failed to generate mock data:", error);
-      setChartData([]);
-    } finally {
-      setIsLoadingChart(false);
-    }
-  };
-
-  const generateMockChartData = (
-    currentPrice: number,
-    timeFilter: TimeFilter
-  ) => {
-    // Define the overall time span for the complete trend
-    const totalTimeSpan = 365 * 5; // 5 years of data
-    const startPrice = currentPrice / 15; // Start at 1/15 of current price
-
-    // Calculate data points for each time filter
-    const dataPoints =
-      timeFilter === "1D"
-        ? 24
-        : timeFilter === "1W"
-        ? 7
-        : timeFilter === "1M"
-        ? 30
-        : timeFilter === "1Y"
-        ? 365
-        : timeFilter === "5Y"
-        ? 1825
-        : 3650; // All time
-
-    const data = [];
-
-    // Generate the complete upward trend first
-    const completeTrend = [];
-    let price = startPrice;
-    const totalGrowth = currentPrice - startPrice;
-
-    // Create the complete 5-year trend
-    for (let i = 0; i <= totalTimeSpan; i++) {
-      const timeProgress = i / totalTimeSpan;
-
-      // Smooth upward trend with some natural variation
-      const baseGrowth = timeProgress * totalGrowth;
-      const variation = (Math.random() - 0.5) * 0.1 * totalGrowth; // ±5% variation
-
-      price = startPrice + baseGrowth + variation;
-
-      // Add some realistic market movements
-      if (Math.random() < 0.1) {
-        // 10% chance of market event
-        const eventImpact = (Math.random() - 0.5) * 0.2 * totalGrowth;
-        price = price + eventImpact;
-      }
-
-      // Ensure price doesn't go below start or above current
-      price = Math.max(startPrice * 0.8, Math.min(currentPrice * 1.2, price));
-
-      completeTrend.push({
-        time: new Date(
-          Date.now() - (totalTimeSpan - i) * 86400000
-        ).toISOString(),
-        price: Math.round(price * 100) / 100,
+    gsap.to(sheetRef.current, {
+      y: 0,
+      duration: 0.34,
+      ease: "power3.out",
+      clearProps: "transform",
+    });
+    if (backdropRef.current) {
+      gsap.to(backdropRef.current, {
+        opacity: 1,
+        duration: 0.24,
+        ease: "power2.out",
       });
     }
-
-    // Now extract the relevant portion based on time filter
-    let startIndex, endIndex;
-
-    if (timeFilter === "1D") {
-      // Show last 24 hours (last 1 day of data)
-      startIndex = Math.max(0, completeTrend.length - 1);
-      endIndex = completeTrend.length;
-    } else if (timeFilter === "1W") {
-      // Show last 7 days
-      startIndex = Math.max(0, completeTrend.length - 7);
-      endIndex = completeTrend.length;
-    } else if (timeFilter === "1M") {
-      // Show last 30 days
-      startIndex = Math.max(0, completeTrend.length - 30);
-      endIndex = completeTrend.length;
-    } else if (timeFilter === "1Y") {
-      // Show last 365 days
-      startIndex = Math.max(0, completeTrend.length - 365);
-      endIndex = completeTrend.length;
-    } else if (timeFilter === "5Y") {
-      // Show last 5 years
-      startIndex = Math.max(0, completeTrend.length - 1825);
-      endIndex = completeTrend.length;
-    } else {
-      // Show all data
-      startIndex = 0;
-      endIndex = completeTrend.length;
-    }
-
-    // Extract the relevant portion and add more granular data for shorter time periods
-    const relevantData = completeTrend.slice(startIndex, endIndex);
-
-    if (timeFilter === "1D") {
-      // For daily view, interpolate hourly data from the daily trend
-      const dailyData = [];
-      const basePrice = relevantData[0]?.price || currentPrice;
-      const endPrice =
-        relevantData[relevantData.length - 1]?.price || currentPrice;
-      const priceChange = endPrice - basePrice;
-
-      for (let i = 0; i <= 24; i++) {
-        const hourProgress = i / 24;
-        const interpolatedPrice = basePrice + priceChange * hourProgress;
-
-        // Add some intraday volatility
-        const intradayVariation = (Math.random() - 0.5) * 0.02 * basePrice;
-        const finalPrice = interpolatedPrice + intradayVariation;
-
-        dailyData.push({
-          time: new Date(Date.now() - (24 - i) * 3600000).toISOString(),
-          price: Math.round(finalPrice * 100) / 100,
-        });
-      }
-
-      return dailyData;
-    } else if (timeFilter === "1W") {
-      // For weekly view, interpolate daily data from the weekly trend
-      const weeklyData = [];
-      const basePrice = relevantData[0]?.price || currentPrice;
-      const endPrice =
-        relevantData[relevantData.length - 1]?.price || currentPrice;
-      const priceChange = endPrice - basePrice;
-
-      for (let i = 0; i <= 7; i++) {
-        const dayProgress = i / 7;
-        const interpolatedPrice = basePrice + priceChange * dayProgress;
-
-        // Add some daily volatility
-        const dailyVariation = (Math.random() - 0.5) * 0.03 * basePrice;
-        const finalPrice = interpolatedPrice + dailyVariation;
-
-        weeklyData.push({
-          time: new Date(Date.now() - (7 - i) * 86400000).toISOString(),
-          price: Math.round(finalPrice * 100) / 100,
-        });
-      }
-
-      return weeklyData;
-    } else {
-      // For longer periods, return the relevant portion of the complete trend
-      const result = relevantData;
-      return result;
-    }
   };
 
-  if (!currency) return null;
+  if (!mounted || !currency || !isOpen) return null;
 
-  const isPositive = currency.change_value >= 0 || currency.change_percent >= 0;
+  const isToman = currency.unit === "تومان";
+  const roundedPct = Number(currency.change_percent.toFixed(2));
+  const isUp = roundedPct > 0;
+  const isDown = roundedPct < 0;
+  const displayPrice = hoveredPrice ?? currency.price;
 
-  const formatPrice = (price: number) => {
-    return new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 10,
-    }).format(price);
-  };
+  const hasRange = chartData.length >= 2;
+  const firstPt = hasRange ? chartData[0] : null;
+  const lastPt = hasRange ? chartData[chartData.length - 1] : null;
+  const rangePct =
+    firstPt && lastPt
+      ? ((lastPt.price - firstPt.price) / firstPt.price) * 100
+      : null;
+  const rangePositive = rangePct === null ? !isDown : rangePct >= 0;
 
-  return (
-    <Sheet open={isOpen} onOpenChange={onClose}>
-      <SheetContent
-        side="bottom"
-        className="pb-10 max-h-[80vh] bg-background rounded-t-3xl border-t px-5"
+  const periodHigh = hasRange
+    ? Math.max(...chartData.map((p) => p.high || p.price))
+    : null;
+  const periodLow = hasRange
+    ? Math.min(...chartData.map((p) => p.low || p.price))
+    : null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${currency.name_en} details`}
+    >
+      {/* Dimmed backdrop */}
+      <div
+        ref={backdropRef}
+        onClick={animateClose}
+        className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+      />
+
+      {/* Swipeable bottom sheet */}
+      <div
+        ref={sheetRef}
+        className="relative z-10 w-full max-w-[760px] max-h-[88vh] flex flex-col rounded-t-[30px] bg-card border-t border-x border-border shadow-2xl overflow-hidden will-change-transform"
       >
-        <SheetHeader className="flex flex-row items-center px-0 justify-between space-y-0">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-10 h-10 border overflow-hidden rounded-full flex items-center justify-center text-white font-bold"
-              style={
-                currency.category === "cryptocurrency"
-                  ? { backgroundColor: currency.color }
-                  : {}
-              }
-            >
-              {currency.icon.includes("http") ? (
-                <img
-                  src={currency.icon}
-                  alt={`${currency.symbol} icon`}
-                  className={`${
-                    currency.category === "cryptocurrency" ? "" : "min-w-14"
-                  } "h-full"`}
-                />
-              ) : (
-                <span>{currency.icon}</span>
-              )}
-            </div>
-            <div>
-              <SheetTitle className="text-foreground">
-                {currency.name_en}
-              </SheetTitle>
-              <p className="text-sm text-muted-foreground font-mono">
-                {currency.symbol}
-              </p>
-            </div>
-          </div>
-        </SheetHeader>
+        {/* Drag handle + header zone (swipe down here to dismiss) */}
+        <div
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragEnd}
+          className="touch-none select-none cursor-grab active:cursor-grabbing px-5 sm:px-7 pt-2.5 pb-4"
+        >
+          <div className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-border" />
 
-        <div className="space-y-6">
-          {/* Price Info */}
-          <div className="space-y-2">
-            <div className="text-3xl font-bold text-foreground">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={hoveredPrice || currency.price}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.3, ease: "easeOut" }}
-                  className="flex items-center gap-2"
-                >
-                  <div className="flex gap-1">
-                    {formatPrice(hoveredPrice || currency.price)}
-                    {currency.category === "cryptocurrency"
-                      ? hoveredPrice
-                        ? ""
-                        : "$"
-                      : ""}
-                  </div>
-                  {hoveredPrice && (
-                    <motion.div
-                      initial={{ scale: 0 }}
-                      animate={{ scale: 1 }}
-                      exit={{ scale: 0 }}
-                      className="w-2 h-2 bg-blue-500 rounded-full"
-                    />
-                  )}
-                </motion.div>
-              </AnimatePresence>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <AssetIcon currency={currency} size="md" priority />
+              <div className="min-w-0">
+                <h2 className="font-[family-name:var(--font-display)] text-xl font-bold text-foreground leading-tight truncate">
+                  {currency.name_en}
+                </h2>
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground mt-0.5">
+                  <span dir="rtl">{currency.name}</span>
+                  <span dir="ltr">{getUnitHint(currency)}</span>
+                </p>
+              </div>
             </div>
-            <div
-              className={cn(
-                "flex items-center gap-2",
-                isPositive ? "text-destructive" : "text-success"
-              )}
+
+            <button
+              type="button"
+              onClick={animateClose}
+              aria-label="Close details"
+              className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              {isPositive ? (
-                <Triangle className="w-4 h-4 fill-destructive" />
-              ) : (
-                <Triangle className="w-4 h-4 rotate-180 fill-success" />
-              )}
-              <span className="font-medium">
-                {currency.change_value >= 0 ? "+" : ""}
-                {formatPrice(currency.change_value)} (
-                {currency.change_percent.toFixed(2)}%)
+              <XIcon weight="bold" className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-5 flex items-baseline justify-between gap-3 flex-wrap">
+            <div
+              ref={priceRef}
+              className="font-[family-name:var(--font-display)] text-4xl sm:text-[46px] font-extrabold tracking-tight leading-none text-foreground tabular-nums flex items-baseline gap-2"
+            >
+              <span>
+                {!isToman ? "$" : ""}
+                {formatPrice(displayPrice, !isToman)}
               </span>
+              {isToman && (
+                <span className="text-sm font-medium text-muted-foreground font-sans">
+                  Toman
+                </span>
+              )}
             </div>
-            <div className="text-xs text-muted-foreground">
-              <AnimatePresence mode="wait">
-                <span>{`Last updated: ${currency.date} ${currency.time}`}</span>
-              </AnimatePresence>
-            </div>
-          </div>
 
-          {/* Chart */}
-          <div className="space-y-4">
-            {/* Chart Loading State */}
-            {isLoadingChart && (
-              <div className="space-y-3">
-                <div className="h-64 bg-muted/20 rounded-lg animate-pulse flex items-center justify-center">
-                  <div className="text-center space-y-2 flex gap-1.5">
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary"></div>
-                    <p className="text-sm text-muted-foreground">
-                      Fetching historical data
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
+            <div className="flex items-center gap-2 text-xs font-semibold tabular-nums">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full",
+                  isUp && "bg-success/12 text-success",
+                  isDown && "bg-destructive/12 text-destructive",
+                  !isUp && !isDown && "bg-secondary text-muted-foreground"
+                )}
+              >
+                {isUp ? (
+                  <ArrowUpRightIcon weight="bold" className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : isDown ? (
+                  <ArrowDownRightIcon weight="bold" className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <MinusIcon weight="bold" className="h-3 w-3" aria-hidden="true" />
+                )}
+                {isUp ? "+" : ""}
+                {roundedPct.toFixed(2)}% today
+              </span>
 
-            {/* Chart when loaded */}
-            {!isLoadingChart && chartData.length > 0 && (
-              <CurrencyChart
-                isPositive={isPositive}
-                data={chartData}
-                isLoading={false}
-                onHover={setHoveredPrice}
-              />
-            )}
-
-            {/* No data state */}
-            {!isLoadingChart && chartData.length === 0 && (
-              <div className="h-64 bg-muted/10 rounded-lg border-2 border-dashed border-muted/30 flex items-center justify-center">
-                <div className="text-center space-y-2">
-                  <div className="w-12 h-12 mx-auto bg-muted/20 rounded-full flex items-center justify-center">
-                    <span className="text-2xl">📊</span>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    No chart data available
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Try selecting a different time period
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Time Filter Buttons */}
-            <div className="flex gap-2 justify-center border rounded-md p-1">
-              {timeFilters.map((filter) => (
-                <Button
-                  key={filter}
-                  variant={
-                    selectedTimeFilter === filter ? "default" : "outline"
-                  }
-                  size="sm"
-                  onClick={() => setSelectedTimeFilter(filter)}
-                  disabled={isLoadingChart}
+              {rangePct !== null && !isLoadingChart && (
+                <span
                   className={cn(
-                    "text-xs px-3 py-1 flex-1 hover:bg-zicnc-500 rounded-[5px] bg-transparent border-none transition-all duration-200",
-                    selectedTimeFilter === filter
-                      ? "text-zinc-800 dark:bg-zinc-800 bg-zinc-200 dark:text-zinc-100"
-                      : "hover:text-foreground",
-                    isLoadingChart && "opacity-50 cursor-not-allowed"
+                    "px-2.5 py-1 rounded-full",
+                    rangePct >= 0
+                      ? "bg-success/12 text-success"
+                      : "bg-destructive/12 text-destructive"
                   )}
                 >
-                  {isLoadingChart && selectedTimeFilter === filter ? (
-                    <div className="flex items-center space-x-2">
-                      <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-current"></div>
-                      <span>Loading...</span>
-                    </div>
-                  ) : (
-                    filter
-                  )}
-                </Button>
-              ))}
-            </div>
-
-            {/* Data Source Indicator */}
-            <div className="flex justify-center">
-              {chartData.length > 0 ? (
-                <div className="inline-flex items-center space-x-2 px-4 py-2 rounded-full border text-xs text-green-600 dark:text-green-400">
-                  <span className="w-2 h-2 bg-green-500 rounded-full"></span>
-                  <span>Real-time data</span>
-                </div>
-              ) : (
-                <div className="inline-flex items-center space-x-2 px-4 py-2 rounded-full border border-yellow-500/30 bg-yellow-500/10 text-xs text-yellow-600 dark:text-yellow-400">
-                  <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>
-                  <span>Using mock data</span>
-                </div>
+                  {selectedTimeFilter} {rangePct > 0 ? "+" : ""}
+                  {rangePct.toFixed(2)}%
+                </span>
               )}
             </div>
           </div>
         </div>
-      </SheetContent>
-    </Sheet>
+
+        {/* Scrollable chart + controls body */}
+        <div
+          ref={scrollRef}
+          className="overflow-y-auto px-5 sm:px-7 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5"
+        >
+          {/* Borderless breathing chart */}
+          <div className="-mx-2 sm:mx-0">
+            {isLoadingChart && (
+              <div className="h-60 rounded-2xl bg-secondary/45 animate-pulse flex items-center justify-center gap-2 text-sm text-muted-foreground mx-2 sm:mx-0">
+                <div className="h-4 w-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                Loading history…
+              </div>
+            )}
+
+            {!isLoadingChart && chartData.length > 0 && (
+              <CurrencyChart
+                isPositive={rangePositive}
+                data={chartData}
+                isLoading={false}
+                onHover={handleHover}
+              />
+            )}
+
+            {!isLoadingChart && chartData.length === 0 && (
+              <div className="h-60 rounded-2xl border border-dashed border-border bg-secondary/25 flex flex-col items-center justify-center text-center px-4 mx-2 sm:mx-0">
+                <p className="text-sm font-medium text-foreground">
+                  No history available for this range
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Try another window below.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Full-width gliding timeframe switcher */}
+          <div className="relative flex items-center rounded-full bg-secondary/80 p-1">
+            <span
+              ref={pillRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-full bg-foreground"
+            />
+            {TIME_FILTERS.map((filter) => {
+              const active = selectedTimeFilter === filter;
+              return (
+                <button
+                  key={filter}
+                  ref={(el) => {
+                    filterBtnRefs.current[filter] = el;
+                  }}
+                  type="button"
+                  onClick={() => setSelectedTimeFilter(filter)}
+                  disabled={isLoadingChart}
+                  className={cn(
+                    "relative z-10 flex-1 py-1.5 text-xs font-semibold rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+                    active
+                      ? "text-background"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {filter}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Compact single-row hairline OHLC strip */}
+          {hasRange && !isLoadingChart && (
+            <div className="grid grid-cols-4 divide-x divide-border border-y border-border py-3">
+              {[
+                { label: "Open", value: firstPt?.open || firstPt?.price || 0 },
+                { label: "High", value: periodHigh ?? 0 },
+                { label: "Low", value: periodLow ?? 0 },
+                { label: "Close", value: lastPt?.price ?? 0 },
+              ].map((stat) => (
+                <div key={stat.label} className="px-2 first:pl-0 last:pr-0">
+                  <p className="text-[11px] text-muted-foreground">{stat.label}</p>
+                  <p className="mt-0.5 text-xs sm:text-sm font-bold text-foreground tabular-nums truncate">
+                    {!isToman ? "$" : ""}
+                    {formatPrice(stat.value, !isToman)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Subtle metadata footer */}
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
+            <span>Updated {currency.date} {currency.time} Tehran</span>
+            <span>
+              {chartData.length > 0
+                ? chartSource === "iran-market"
+                  ? "Iran Market"
+                  : "TGJU"
+                : "No source"}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
