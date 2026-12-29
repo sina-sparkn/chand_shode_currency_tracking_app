@@ -20,7 +20,12 @@ import {
   quoteSignature,
   SYMBOLS,
 } from "../lib/currencies";
-import { formatPrice, normalizeNumericInput, parseConverterAmount } from "../lib/format";
+import {
+  formatAmountInput,
+  formatPrice,
+  normalizeNumericInput,
+  parseConverterAmount,
+} from "../lib/format";
 import { checkRateLimit, resetRateLimits } from "../lib/rate-limit";
 
 const NOW_MS = Date.parse("2026-12-27T18:00:00Z");
@@ -226,6 +231,17 @@ test("normalizeNumericInput and parseConverterAmount accept Persian and Arabic d
   assert.equal(parseConverterAmount("۲٫۵"), 2.5);
   assert.equal(parseConverterAmount("abc"), null);
   assert.equal(parseConverterAmount("-5"), null);
+});
+
+test("formatAmountInput adds thousands commas while preserving decimals and Persian digits", () => {
+  assert.equal(formatAmountInput("100000000"), "100,000,000");
+  assert.equal(formatAmountInput("۱۰۰۰۰۰۰"), "1,000,000");
+  assert.equal(formatAmountInput("12345.60"), "12,345.60");
+  assert.equal(formatAmountInput("1000."), "1,000.");
+  assert.equal(formatAmountInput(".5"), "0.5");
+  assert.equal(formatAmountInput("00123"), "123");
+  assert.equal(formatAmountInput("1,234abc"), "1,234");
+  assert.equal(formatAmountInput(""), "");
 });
 
 test("checkRateLimit enforces cap and resets after window", () => {

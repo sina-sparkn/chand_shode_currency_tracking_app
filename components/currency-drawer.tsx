@@ -5,20 +5,16 @@ import {
   useEffect,
   useRef,
   useCallback,
-  useLayoutEffect,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import dynamic from "next/dynamic";
 import * as Dialog from "@radix-ui/react-dialog";
 import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
 import type { ChartPoint, CurrencyData } from "@/lib/currencies";
 import { ArrowDownRightIcon, ArrowUpRightIcon, MinusIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "./asset-icon";
 import { formatPrice, getUnitHint } from "./currency-tile";
-
-gsap.registerPlugin(useGSAP);
 
 const CurrencyChart = dynamic(
   () => import("./currency-chart").then((m) => m.CurrencyChart),
@@ -68,9 +64,6 @@ export function CurrencyDrawer({
   const backdropRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const pillRef = useRef<HTMLSpanElement>(null);
-  const filterBtnRefs = useRef<Partial<Record<TimeFilter, HTMLButtonElement | null>>>({});
-  const pillReadyRef = useRef(false);
   const closingRef = useRef(false);
 
   // Drag state stored in refs so pointermove stays at locked 60/120fps without React re-renders.
@@ -94,6 +87,9 @@ export function CurrencyDrawer({
       onClose();
       return;
     }
+    // Cancel any in-progress CSS entrance animation so close takes over smoothly.
+    sheet.style.animation = "none";
+    if (backdrop) backdrop.style.animation = "none";
     const tl = gsap.timeline({
       onComplete: () => {
         closingRef.current = false;
@@ -102,7 +98,7 @@ export function CurrencyDrawer({
     });
     tl.to(
       sheet,
-      { y: sheet.offsetHeight || 600, duration: 0.28, ease: "power3.in" },
+      { y: sheet.offsetHeight || 600, duration: 0.3, ease: "power3.in" },
       0
     );
     if (backdrop) {
@@ -115,60 +111,6 @@ export function CurrencyDrawer({
       closingRef.current = false;
     }
   }, [isOpen, currency]);
-
-  // Smooth slide-up entrance when sheet opens
-  useGSAP(
-    () => {
-      if (!isOpen || !currency || !sheetRef.current) return;
-      const sheet = sheetRef.current;
-      const backdrop = backdropRef.current;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduce) {
-        gsap.set(sheet, { y: 0 });
-        if (backdrop) gsap.set(backdrop, { opacity: 1 });
-        return;
-      }
-      gsap.fromTo(
-        sheet,
-        { y: "100%" },
-        { y: 0, duration: 0.38, ease: "power3.out", clearProps: "transform" }
-      );
-      if (backdrop) {
-        gsap.fromTo(
-          backdrop,
-          { opacity: 0 },
-          { opacity: 1, duration: 0.26, ease: "power2.out" }
-        );
-      }
-    },
-    { dependencies: [isOpen, currency?.symbol] }
-  );
-
-  // Glide the active timeframe pill smoothly
-  useLayoutEffect(() => {
-    if (!isOpen || !currency) return;
-    const btn = filterBtnRefs.current[selectedTimeFilter];
-    const pill = pillRef.current;
-    if (!btn || !pill) return;
-
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!pillReadyRef.current || reduce) {
-      pillReadyRef.current = true;
-      gsap.set(pill, { x: btn.offsetLeft, width: btn.offsetWidth });
-      return;
-    }
-    gsap.to(pill, {
-      x: btn.offsetLeft,
-      width: btn.offsetWidth,
-      duration: 0.3,
-      ease: "power3.out",
-      overwrite: "auto",
-    });
-  }, [selectedTimeFilter, isOpen, currency]);
-
-  useEffect(() => {
-    if (!isOpen) pillReadyRef.current = false;
-  }, [isOpen]);
 
   const symbol = currency?.symbol ?? null;
 
@@ -220,6 +162,8 @@ export function CurrencyDrawer({
   const onDragStart = (e: ReactPointerEvent<HTMLElement>) => {
     if (closingRef.current) return;
     if ((e.target as HTMLElement).closest("button")) return;
+    if (sheetRef.current) sheetRef.current.style.animation = "none";
+    if (backdropRef.current) backdropRef.current.style.animation = "none";
     dragRef.current = {
       active: true,
       startY: e.clientY,
@@ -311,7 +255,7 @@ export function CurrencyDrawer({
         <div className="fixed inset-0 z-50 flex items-end justify-center">
           <Dialog.Overlay
             ref={backdropRef}
-            className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+            className="drawer-backdrop-enter absolute inset-0 bg-black/60"
           />
 
           <Dialog.Content
@@ -324,7 +268,7 @@ export function CurrencyDrawer({
               e.preventDefault();
               animateClose();
             }}
-            className="relative z-10 w-full max-w-[760px] max-h-[88vh] flex flex-col rounded-t-[30px] bg-card border-t border-x border-border shadow-2xl overflow-hidden will-change-transform focus:outline-none"
+            className="drawer-sheet-enter relative z-10 w-full max-w-[760px] max-h-[88vh] flex flex-col rounded-t-[30px] bg-card border-t border-x border-border shadow-2xl overflow-hidden will-change-transform focus:outline-none"
           >
             {currency && (
               <>
@@ -446,26 +390,26 @@ export function CurrencyDrawer({
                     )}
                   </div>
 
-                  {/* Full-width gliding timeframe switcher */}
-                  <div className="relative flex items-center rounded-full bg-secondary/80 p-1">
+                  {/* Full-width gliding timeframe switcher (pure CSS, no portal measure race) */}
+                  <div className="relative grid grid-cols-6 items-center rounded-full bg-secondary/80 p-1">
                     <span
-                      ref={pillRef}
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-1 bottom-1 left-0 rounded-full bg-foreground"
+                      className="pointer-events-none absolute top-1 bottom-1 left-1 rounded-full bg-foreground transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                      style={{
+                        width: `calc((100% - 0.5rem) / ${TIME_FILTERS.length})`,
+                        transform: `translateX(${TIME_FILTERS.indexOf(selectedTimeFilter) * 100}%)`,
+                      }}
                     />
                     {TIME_FILTERS.map((filter) => {
                       const active = selectedTimeFilter === filter;
                       return (
                         <button
                           key={filter}
-                          ref={(el) => {
-                            filterBtnRefs.current[filter] = el;
-                          }}
                           type="button"
                           onClick={() => setSelectedTimeFilter(filter)}
                           disabled={isLoadingChart}
                           className={cn(
-                            "relative z-10 flex-1 py-1.5 text-xs font-semibold rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+                            "relative z-10 py-1.5 text-xs font-semibold rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
                             active
                               ? "text-background"
                               : "text-muted-foreground hover:text-foreground"
@@ -506,7 +450,7 @@ export function CurrencyDrawer({
                           ? "Offline cache"
                           : chartSource === "iran-market"
                           ? "Iran Market"
-                          : "TGJU"
+                          : "Live feed"
                         : "No source"}
                     </span>
                   </div>

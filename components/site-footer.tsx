@@ -13,38 +13,30 @@ export function SiteFooter() {
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:items-start gap-8 sm:gap-12 text-xs">
-          <div className="space-y-2.5">
-            <p className="font-semibold text-[var(--hero-fg)]">Sources</p>
-            <p className="text-[var(--hero-muted)]">TGJU primary feed</p>
-            <p className="text-[var(--hero-muted)]">Iran Market fallback</p>
-          </div>
-
-          <div className="flex flex-col items-start gap-2.5">
-            <p className="font-semibold text-[var(--hero-fg)]">Project</p>
-            <a
-              className="group inline-flex items-center gap-2 text-[var(--hero-muted)] hover:text-[var(--hero-fg)] transition-colors"
-              target="_blank"
-              href="https://github.com/sina-sparkn"
-              rel="noopener noreferrer"
-            >
-              <img
-                src="/rounded-logo.svg"
-                alt=""
-                className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90"
-              />
-              <span>Built by Sina Zare</span>
-            </a>
-            <a
-              className="inline-flex items-center gap-1.5 text-[var(--hero-muted)] hover:text-[var(--hero-fg)] transition-colors"
-              target="_blank"
-              href="https://github.com/sina-sparkn/chand_shode_currency_tracking_app"
-              rel="noopener noreferrer"
-            >
-              <StarIcon weight="fill" className="h-3.5 w-3.5 text-amber-500" />
-              Star on GitHub
-            </a>
-          </div>
+        <div className="flex flex-col items-start gap-2.5 text-xs shrink-0">
+          <p className="font-semibold text-[var(--hero-fg)]">Project</p>
+          <a
+            className="group inline-flex items-center gap-2 text-[var(--hero-muted)] hover:text-[var(--hero-fg)] transition-colors"
+            target="_blank"
+            href="https://github.com/sina-sparkn"
+            rel="noopener noreferrer"
+          >
+            <img
+              src="/rounded-logo.svg"
+              alt=""
+              className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90"
+            />
+            <span>Built by Sina Zare</span>
+          </a>
+          <a
+            className="inline-flex items-center gap-1.5 text-[var(--hero-muted)] hover:text-[var(--hero-fg)] transition-colors"
+            target="_blank"
+            href="https://github.com/sina-sparkn/chand_shode_currency_tracking_app"
+            rel="noopener noreferrer"
+          >
+            <StarIcon weight="fill" className="h-3.5 w-3.5 text-amber-500" />
+            Star on GitHub
+          </a>
         </div>
       </div>
 

@@ -35,6 +35,23 @@ export function parseConverterAmount(raw: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+export function formatAmountInput(raw: string): string {
+  const normalized = normalizeNumericInput(raw).replace(/[^\d.]/g, "");
+  if (!normalized) return "";
+
+  const dotIdx = normalized.indexOf(".");
+  const hasDot = dotIdx !== -1;
+  const rawInt = hasDot ? normalized.slice(0, dotIdx) : normalized;
+  const rawFrac = hasDot ? normalized.slice(dotIdx + 1).replace(/\./g, "") : "";
+
+  const intDigits = rawInt.replace(/^0+(?=\d)/, "");
+  const formattedInt = (intDigits || (hasDot ? "0" : "")).replace(
+    /\B(?=(\d{3})+(?!\d))/g,
+    ","
+  );
+  return hasDot ? `${formattedInt}.${rawFrac}` : formattedInt;
+}
+
 export function formatPrice(price: number, padDecimals = false): string {
   if (!Number.isFinite(price) || price === 0) return "0";
 

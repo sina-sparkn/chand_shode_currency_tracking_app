@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, type ChangeEvent } from "react";
 import type { CurrencyData } from "@/lib/currencies";
-import { formatPrice, parseConverterAmount } from "@/lib/format";
+import { formatAmountInput, formatPrice, parseConverterAmount } from "@/lib/format";
 import { ArrowsLeftRightIcon, CaretDownIcon } from "@phosphor-icons/react";
 
 interface QuickConverterProps {
@@ -64,6 +64,31 @@ export function QuickConverter({ currencies }: QuickConverterProps) {
   const [amount, setAmount] = useState("100");
   const [symbol, setSymbol] = useState("USD");
   const [toToman, setToToman] = useState(true);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleAmountChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const rawValue = input.value;
+    const cursor = input.selectionStart ?? rawValue.length;
+    const significantBefore = rawValue
+      .slice(0, cursor)
+      .replace(/[,٬\s\u00a0]/g, "").length;
+    const formatted = formatAmountInput(rawValue);
+    setAmount(formatted);
+
+    // Keep caret on the same digit when commas are inserted or removed.
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el || document.activeElement !== el) return;
+      let pos = 0;
+      let seen = 0;
+      while (pos < formatted.length && seen < significantBefore) {
+        if (formatted[pos] !== ",") seen += 1;
+        pos += 1;
+      }
+      el.setSelectionRange(pos, pos);
+    });
+  };
 
   const options = CONVERT_SYMBOLS.map((s) =>
     currencies.find((c) => c.symbol === s)
@@ -105,10 +130,11 @@ export function QuickConverter({ currencies }: QuickConverterProps) {
       <div className="mt-4 space-y-3">
         <div className="flex items-center gap-2 rounded-2xl bg-white/15 p-1.5 pl-3 focus-within:ring-2 focus-within:ring-white/60">
           <input
+            ref={inputRef}
             type="text"
             inputMode="decimal"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={handleAmountChange}
             aria-label={toToman ? "Asset amount" : "Toman amount"}
             className="w-full min-w-0 bg-transparent text-lg font-semibold text-white placeholder:text-white/50 tabular-nums focus:outline-none"
           />

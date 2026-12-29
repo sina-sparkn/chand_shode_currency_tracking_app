@@ -37,10 +37,17 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
+const loadCurrencyDrawer = () => import("@/components/currency-drawer");
 const CurrencyDrawer = dynamic(
-  () => import("@/components/currency-drawer").then((m) => m.CurrencyDrawer),
+  () => loadCurrencyDrawer().then((m) => m.CurrencyDrawer),
   { ssr: false }
 );
+let drawerPreloaded = false;
+function preloadDrawer() {
+  if (drawerPreloaded) return;
+  drawerPreloaded = true;
+  void loadCurrencyDrawer();
+}
 
 type TabKey = "all" | "currency" | "gold" | "crypto";
 type SortMode = "featured" | "gainers" | "losers" | "price";
@@ -155,6 +162,12 @@ export function CurrencyDashboard({
     if (sym) setSelectedSymbol(sym);
   }, []);
 
+  const handleDelegatedPreload = useCallback((e: MouseEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement | null)?.closest("[data-symbol]")) {
+      preloadDrawer();
+    }
+  }, []);
+
   // Handle manifest shortcuts (?category=currency|gold|crypto&refresh=true).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -267,10 +280,13 @@ export function CurrencyDashboard({
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredCurrencies = currencies
     .filter((c) => {
-      if (activeTab === "currency" && c.category !== "currency") return false;
-      if (activeTab === "gold" && c.category !== "gold") return false;
-      if (activeTab === "crypto" && c.category !== "cryptocurrency") return false;
-      if (!normalizedQuery) return true;
+      // Search is universal across all categories; tabs apply only when not searching.
+      if (!normalizedQuery) {
+        if (activeTab === "currency" && c.category !== "currency") return false;
+        if (activeTab === "gold" && c.category !== "gold") return false;
+        if (activeTab === "crypto" && c.category !== "cryptocurrency") return false;
+        return true;
+      }
       return (
         c.name_en.toLowerCase().includes(normalizedQuery) ||
         c.name.toLowerCase().includes(normalizedQuery) ||
@@ -286,14 +302,14 @@ export function CurrencyDashboard({
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      <div onClick={handleDelegatedSelect}>
+      <div onClick={handleDelegatedSelect} onMouseOver={handleDelegatedPreload}>
         <MarketTicker currencies={currencies} />
       </div>
 
       <div className="mx-auto w-full max-w-[1320px] flex-1 px-4 sm:px-6 lg:px-8 pt-6 pb-10">
         <OfflineIndicator />
 
-        <header className="mb-6 md:mb-7 space-y-4">
+        <header className="mb-4">
           <div className="masthead-enter flex items-center justify-between gap-3">
             <h1 className="font-[family-name:var(--font-display)] text-2xl sm:text-3xl font-extrabold tracking-tight leading-none text-foreground">
               Cheghad???
@@ -304,106 +320,107 @@ export function CurrencyDashboard({
               <ThemeToggle />
             </div>
           </div>
-
-          <div className="masthead-enter flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between md:gap-3 md:rounded-2xl md:border md:border-border md:bg-card md:p-1.5">
-            <div
-              role="tablist"
-              aria-label="Filter asset category"
-              className="relative flex md:inline-flex shrink-0 items-center rounded-xl bg-secondary/80 p-1 overflow-x-auto max-w-full"
-            >
-              {TABS.map((tab) => {
-                const selected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => {
-                      setActiveTab(tab.id);
-                      if (sortMode !== "featured") setSortMode("featured");
-                    }}
-                    className={cn(
-                      "relative z-10 flex-1 md:flex-none px-4 py-1.5 text-sm font-medium rounded-lg transition-colors duration-200 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
-                      selected
-                        ? "bg-foreground text-background"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-1.5 py-1 md:flex-1 md:max-w-md md:border-0 md:bg-transparent md:p-0 md:pr-1">
-              <div className="relative flex-1 min-w-0">
-                <MagnifyingGlassIcon
-                  weight="bold"
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search assets…"
-                  aria-label="Search currencies, gold, or crypto"
-                  className="h-8 w-full rounded-lg bg-transparent md:bg-secondary/60 pl-8 pr-8 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:hidden"
-                />
-                {searchQuery ? (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    <XIcon weight="bold" className="h-3.5 w-3.5" />
-                  </button>
-                ) : (
-                  <kbd className="pointer-events-none hidden sm:inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 h-4.5 min-w-4.5 px-1 rounded bg-background/80 border border-border text-[10px] font-medium text-muted-foreground">
-                    /
-                  </kbd>
-                )}
-              </div>
-
-              <span className="h-5 w-px bg-border shrink-0" aria-hidden="true" />
-
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Sort assets"
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    <span>
-                      {SORT_OPTIONS.find((o) => o.id === sortMode)?.label}
-                    </span>
-                    <CaretDownIcon weight="bold" className="h-3.5 w-3.5 text-muted-foreground" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="min-w-[160px] rounded-xl border-border bg-card p-1"
-                >
-                  {SORT_OPTIONS.map((opt) => (
-                    <DropdownMenuItem
-                      key={opt.id}
-                      onClick={() => setSortMode(opt.id)}
-                      className="flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer"
-                    >
-                      <span>{opt.label}</span>
-                      {sortMode === opt.id && (
-                        <CheckIcon weight="bold" className="h-3.5 w-3.5 text-primary" />
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
         </header>
+
+        <div className="masthead-enter sticky top-3 z-30 mb-6 md:mb-7 flex flex-col gap-2.5 rounded-2xl bg-background/85 p-1.5 backdrop-blur-md md:flex-row md:items-center md:justify-between md:gap-3 md:rounded-full md:border md:border-border md:bg-card/90 md:shadow-sm">
+          <div
+            role="tablist"
+            aria-label="Filter asset category"
+            className="relative flex md:inline-flex shrink-0 items-center rounded-xl md:rounded-full bg-secondary/80 p-1 overflow-x-auto max-w-full"
+          >
+            {TABS.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    if (searchQuery) setSearchQuery("");
+                    if (sortMode !== "featured") setSortMode("featured");
+                  }}
+                  className={cn(
+                    "relative z-10 flex-1 md:flex-none px-4 py-1.5 text-sm font-medium rounded-lg md:rounded-full transition-colors duration-200 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+                    selected
+                      ? "bg-foreground text-background"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-1.5 py-1 md:flex-1 md:max-w-md md:border-0 md:bg-transparent md:p-0 md:pr-1">
+            <div className="relative flex-1 min-w-0">
+              <MagnifyingGlassIcon
+                weight="bold"
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                ref={searchRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search all assets…"
+                aria-label="Search all currencies, gold, or crypto"
+                className="h-8 w-full rounded-lg md:rounded-full bg-transparent md:bg-secondary/60 pl-8 pr-8 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <XIcon weight="bold" className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <kbd className="pointer-events-none hidden sm:inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 h-4.5 min-w-4.5 px-1 rounded bg-background/80 border border-border text-[10px] font-medium text-muted-foreground">
+                  /
+                </kbd>
+              )}
+            </div>
+
+            <span className="h-5 w-px bg-border shrink-0" aria-hidden="true" />
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Sort assets"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg md:rounded-full px-2.5 text-xs font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span>
+                    {SORT_OPTIONS.find((o) => o.id === sortMode)?.label}
+                  </span>
+                  <CaretDownIcon weight="bold" className="h-3.5 w-3.5 text-muted-foreground" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="min-w-[160px] rounded-xl border-border bg-card p-1"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <DropdownMenuItem
+                    key={opt.id}
+                    onClick={() => setSortMode(opt.id)}
+                    className="flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer"
+                  >
+                    <span>{opt.label}</span>
+                    {sortMode === opt.id && (
+                      <CheckIcon weight="bold" className="h-3.5 w-3.5 text-primary" />
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
 
         {fetchError && (
           <div
@@ -430,7 +447,7 @@ export function CurrencyDashboard({
           </div>
         )}
 
-        <main role="main" onClick={handleDelegatedSelect}>
+        <main role="main" onClick={handleDelegatedSelect} onMouseOver={handleDelegatedPreload}>
           <CurrencyGrid
             allCurrencies={currencies}
             currencies={filteredCurrencies}

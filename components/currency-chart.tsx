@@ -129,14 +129,14 @@ export function CurrencyChart({
           <AreaChart
             accessibilityLayer
             data={data}
-            margin={{ left: 0, right: 12, top: 8, bottom: 8 }}
+            margin={{ left: 0, right: 4, top: 8, bottom: 8 }}
           >
             <XAxis
               dataKey="time"
               tickLine={false}
               axisLine={false}
               minTickGap={44}
-              padding={{ left: 8, right: 8 }}
+              padding={{ left: 4, right: 0 }}
               tickFormatter={(v: string) => {
                 const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00` : v);
                 if (isNaN(d.getTime())) return v;
@@ -151,7 +151,7 @@ export function CurrencyChart({
             <YAxis
               tickLine={false}
               axisLine={false}
-              width={64}
+              width={48}
               domain={["auto", "auto"]}
               tickFormatter={(v: number) =>
                 v >= 1_000_000
